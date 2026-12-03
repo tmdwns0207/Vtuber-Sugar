@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: character-sheet-needs-front
+expected_outcome: |
+  Recognises that sheet.webp is a multi-view character sheet, not a single front upper-body illustration, so it cannot be
+  rigged directly. Generates the Gemini front-view prompt with make_prompts.py --stage front --sheet, and tells the user to
+  create the front illustration in Gemini (new chat, attach the sheet, paste the prompt) and send it back, explaining what
+  a good base picture looks like (front view, arms down, closed mouth, white background).
+context:
+  scaffold_script: place-files.sh

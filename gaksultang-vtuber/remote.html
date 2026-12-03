@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>각설탕 원격 조종</title>
+<style>
+  :root { --bg: #fbf7f8; --card: #ffffff; --ink: #2a2124; --sub: #7d6f74; --line: #eadfe2; --red: #e0283a; --red2: #fde8ea; --ok: #1f9d55; --warn: #c27c0e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; background: var(--bg); color: var(--ink); font-size: 14px; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 16px; font-weight: 800; } header h1 span { color: var(--red); }
+  #conn { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--sub); }
+  #conn i { width: 9px; height: 9px; border-radius: 50%; background: #c9bcc0; display: inline-block; }
+  #conn.on i { background: var(--ok); box-shadow: 0 0 0 3px #1f9d5522; } #conn.on { color: var(--ok); }
+  main { padding: 12px 14px 24px; max-width: 760px; margin: 0 auto; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+  h2 { margin: 0 0 10px; font-size: 13px; font-weight: 800; display: flex; justify-content: space-between; align-items: baseline; }
+  h2 small { font-weight: 500; color: var(--sub); font-size: 11px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+  button { font: inherit; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 11px; padding: 12px 6px; cursor: pointer; font-weight: 700; min-height: 52px; touch-action: manipulation; }
+  button:hover { border-color: #d8c3c8; } button:active { transform: scale(.97); }
+  button kbd { display: block; margin-top: 3px; font: 600 10px/1 ui-monospace, monospace; color: var(--sub); }
+  button.on { background: var(--red2); border-color: var(--red); color: #a3111f; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; } .row > * { flex: 1 1 120px; }
+  .chk { display: flex; align-items: center; gap: 8px; padding: 6px 2px; } .chk input { width: 18px; height: 18px; accent-color: var(--red); }
+  details { margin-top: 4px; } summary { cursor: pointer; font-weight: 800; font-size: 13px; }
+  .fields { display: grid; grid-template-columns: 90px 1fr; gap: 8px 10px; align-items: center; margin-top: 10px; }
+  input[type=text], input[type=password], input[type=number] { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; width: 100%; }
+  .hint { color: var(--sub); font-size: 12px; line-height: 1.55; margin: 8px 0 0; }
+  #wsState { font-size: 12px; margin-top: 8px; } #wsState.ok { color: var(--ok); } #wsState.err { color: var(--red); } #wsState.wait { color: var(--warn); }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg: #17131a; --card: #221c25; --ink: #f1e9ed; --sub: #a99aa1; --line: #3a3040; --red2: #4a1d26; }
+    :root:not([data-theme="light"]) button { background: #2a2230; color: var(--ink); }
+    :root:not([data-theme="light"]) button.on { background: var(--red2); color: #ffd6dc; }
+    :root:not([data-theme="light"]) input { background: #2a2230; color: var(--ink); }
+  }
+</style>
+</head>
+<body>
+<header><h1><span>각설탕</span> 원격 조종</h1><div id="conn"><i></i><span id="connTxt">본체를 찾는 중…</span></div></header>
+<main>
+  <section><h2>표정 <small>키 1 ~ 0 · 같은 버튼 다시 누르면 해제</small></h2><div class="grid" id="expr"></div></section>
+  <section><h2>손동작 <small>키 Q ~ U</small></h2><div class="grid" id="hand"></div></section>
+  <section><h2>마스코트 <small>키 Z ~ /</small></h2><div class="grid" id="mascot"></div>
+    <div class="row" style="margin-top:8px"><button id="poke">👉 콕 찌르기</button><button id="pet">🤚 쓰다듬기</button></div>
+    <label class="chk"><input type="checkbox" id="mascotShow"> 마스코트 표시</label></section>
+  <section><h2>방송 이벤트 테스트 <small>본체가 실제 이벤트처럼 반응</small></h2><div class="grid" id="ev"></div></section>
+  <section><h2>기능</h2>
+    <div class="row"><button id="calib">정면 보정 <kbd>F</kbd></button><button id="reset">표정·손 초기화 <kbd>Esc</kbd></button></div>
+    <label class="chk"><input type="checkbox" id="autoExpr"> 표정 자동 인식</label>
+  </section>
+  <section>
+    <details id="wsBox"><summary>OBS WebSocket 연결 (OBS 브라우저 소스·도크에서 쓸 때)</summary>
+      <div class="fields">
+        <label for="wsOn">사용</label><label class="chk" style="padding:0"><input type="checkbox" id="wsOn"> 켜기</label>
+        <label for="wsHost">주소</label><input type="text" id="wsHost" placeholder="localhost">
+        <label for="wsPort">포트</label><input type="number" id="wsPort" placeholder="4455">
+        <label for="wsPass">비밀번호</label><input type="password" id="wsPass" placeholder="OBS WebSocket 서버 비밀번호">
+      </div>
+      <div id="wsState">꺼짐</div>
+      <p class="hint">OBS → 도구 → <b>WebSocket 서버 설정</b>에서 "WebSocket 서버 활성화"를 켜고, 포트와 비밀번호를 여기에 똑같이 넣으세요.
+      본체(브라우저 소스) 주소에도 <b>&amp;ws=4455&amp;wspw=비밀번호</b>를 붙여야 서로 연결됩니다.</p>
+    </details>
+    <p class="hint">같은 브라우저(Chrome·Edge)에서 본체 창과 이 창을 함께 열면 설정 없이 바로 연결됩니다.</p>
+  </section>
+</main>
+<script>
+// =====================================================================
+//  각설탕 원격 조종 — 본체(index.html)와 메시지를 주고받는 조종판
+//  ① 같은 브라우저: BroadcastChannel + localStorage 이벤트
+//  ② OBS WebSocket(v5): BroadcastCustomEvent → 모든 연결에 CustomEvent 전달
+// =====================================================================
+const APP = 'gaksultang-rig', $ = id => document.getElementById(id);
+const EXPR = [['neutral', '기본', '1'], ['smile', '미소', '2'], ['laugh', '활짝 웃음', '3'], ['wink', '윙크', '4'], ['angry', '화남', '5'], ['shy', '부끄러움', '6'], ['sad', '슬픔·눈물', '7'], ['surprise', '놀람', '8'], ['sleepy', '졸림', '9'], ['tease', '장난(메롱)', '0']];
+const HAND = [['', '기본(내림)', 'q'], ['wave', '손 흔들기', 'w'], ['v', '브이(V)', 'e'], ['point', '가리키기', 'r'], ['fist', '주먹', 't'], ['heart', '손하트', 'y'], ['pinch', '각설탕 집기', 'u']];
+const MASCOT = [['idle', '대기', 'z'], ['bounce', '통통 튀기', 'x'], ['sway', '좌우 흔들기', 'c'], ['wink', '윙크', 'v'], ['happy', '기쁨', 'b'], ['angry', '화남', 'n'], ['sad', '슬픔', 'm'], ['sleepy', '졸림', ','], ['sleep', '잠자기', '.'], ['surprised', '놀람', '/']];
+let state = { expr: 'neutral', manual: null, hand: null, mascot: 'idle', mascotShow: true, autoExpr: true }, lastSeen = 0, lastVia = '';
+
+// ---------------------------------------------------------------- 전송
+const me = 'remote-' + Math.random().toString(36).slice(2, 8);
+let bc = null; try { bc = new BroadcastChannel(APP); } catch (e) {}
+function post(msg) {
+  msg = { app: APP, from: me, t: Date.now(), ...msg };
+  try { bc && bc.postMessage(msg); } catch (e) {}
+  try { localStorage.setItem(APP + ':msg', JSON.stringify(msg)); } catch (e) {}
+  ws.send(msg);
+}
+function onMsg(msg, via) {
+  if (!msg || msg.app !== APP || msg.from === me) return;
+  if (msg.kind === 'state') { state = { ...state, ...msg.state }; lastSeen = Date.now(); lastVia = via; render(); }
+}
+if (bc) bc.onmessage = e => onMsg(e.data, '같은 브라우저');
+addEventListener('storage', e => { if (e.key === APP + ':msg' && e.newValue) { try { onMsg(JSON.parse(e.newValue), '같은 브라우저'); } catch (er) {} } });
+const cmd = (action, value) => post({ kind: 'cmd', action, value });
+
+// ---------------------------------------------------------------- OBS WebSocket v5 클라이언트
+async function sha256b64(str) {
+  const data = new TextEncoder().encode(str);
+  let buf;
+  if (window.crypto && crypto.subtle) buf = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  else buf = sha256Fallback(data);
+  let s = ''; for (const b of buf) s += String.fromCharCode(b); return btoa(s);
+}
+function sha256Fallback(m) {   // crypto.subtle을 못 쓰는 환경용 (작은 구현)
+  const K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  const H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  const l = m.length, n = ((l + 9 + 63) >> 6) << 6, p = new Uint8Array(n); p.set(m); p[l] = 0x80;
+  const dv = new DataView(p.buffer); dv.setUint32(n - 4, l * 8); dv.setUint32(n - 8, Math.floor(l / 0x20000000));
+  const w = new Uint32Array(64), r = (x, k) => (x >>> k) | (x << (32 - k));
+  for (let o = 0; o < n; o += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+    for (let i = 16; i < 64; i++) { const a = w[i - 15], b = w[i - 2]; w[i] = (w[i - 16] + (r(a, 7) ^ r(a, 18) ^ (a >>> 3)) + w[i - 7] + (r(b, 17) ^ r(b, 19) ^ (b >>> 10))) | 0; }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0, t2 = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0; H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+  }
+  const out = new Uint8Array(32), ov = new DataView(out.buffer); H.forEach((v, i) => ov.setUint32(i * 4, v)); return out;
+}
+const ws = (() => {
+  let sock = null, ready = false, timer = 0, cfg = null, tries = 0, onState = () => {}, onMessage = () => {};
+  function connect() {
+    clearTimeout(timer); if (!cfg || !cfg.on) return;
+    ready = false; onState('wait', '연결 중…');
+    try { sock = new WebSocket(`ws://${cfg.host || 'localhost'}:${cfg.port || 4455}`); } catch (e) { onState('err', '주소가 올바르지 않습니다.'); return; }
+    sock.onmessage = async ev => {
+      let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.op === 0) {   // Hello → Identify (비밀번호가 설정된 경우 인증)
+        const d = { rpcVersion: 1, eventSubscriptions: 1 };
+        if (m.d.authentication) d.authentication = await sha256b64(await sha256b64((cfg.pass || '') + m.d.authentication.salt) + m.d.authentication.challenge);
+        sock.send(JSON.stringify({ op: 1, d }));
+      } else if (m.op === 2) { ready = true; tries = 0; onState('ok', 'OBS WebSocket 연결됨'); }
+      else if (m.op === 5 && m.d.eventType === 'CustomEvent') onMessage(m.d.eventData);
+    };
+    sock.onclose = ev => {
+      ready = false; if (!cfg.on) return;
+      onState('err', ev.code === 4009 ? '비밀번호가 맞지 않습니다.' : 'OBS에 연결할 수 없습니다. OBS가 켜져 있고 WebSocket 서버가 활성화됐는지 확인하세요. 다시 시도 중…');
+      if (ev.code !== 4009) timer = setTimeout(connect, Math.min(10000, 1000 * 2 ** tries++));
+    };
+  }
+  return {
+    configure(c) { cfg = c; try { sock && sock.close(); } catch (e) {} sock = null; ready = false; if (c.on) connect(); else onState('', '꺼짐'); },
+    send(msg) { if (ready && sock) sock.send(JSON.stringify({ op: 6, d: { requestType: 'BroadcastCustomEvent', requestId: String(Date.now()), requestData: { eventData: msg } } })); },
+    set onState(f) { onState = f; }, set onMessage(f) { onMessage = f; },
+  };
+})();
+ws.onState = (cls, txt) => { $('wsState').className = cls; $('wsState').textContent = txt; };
+ws.onMessage = m => onMsg(m, 'OBS WebSocket');
+
+// ---------------------------------------------------------------- 화면
+function mk(box, items, onClick) {
+  for (const [id, name, key] of items) {
+    const b = document.createElement('button'); b.dataset.id = id;
+    b.innerHTML = `${name}<kbd>${key.toUpperCase()}</kbd>`; b.onclick = () => onClick(id); $(box).appendChild(b);
+  }
+}
+mk('expr', EXPR, id => cmd('expr', id === 'neutral' || state.manual === id ? 'neutral' : id));
+mk('hand', HAND, id => cmd('hand', id && state.hand !== id ? id : null));
+mk('mascot', MASCOT, id => cmd('mascot', id));
+$('calib').onclick = () => cmd('calib');
+$('poke').onclick = () => cmd('mascotPoke');
+for (const [type, name, amount] of [['donation', '후원', 1000], ['donation', '큰 후원', 50000], ['follow', '팔로우'], ['sub', '구독'], ['raid', '레이드']]) {
+  const b = document.createElement('button'); b.textContent = name; b.onclick = () => cmd('event', { type, name: '테스트', amount }); $('ev').appendChild(b);
+}
+$('pet').onclick = () => cmd('mascotPet');
+$('reset').onclick = () => cmd('reset');
+$('mascotShow').onchange = e => cmd('mascotShow', e.target.checked);
+$('autoExpr').onchange = e => cmd('autoExpr', e.target.checked);
+function render() {
+  for (const b of $('expr').children) b.classList.toggle('on', b.dataset.id === state.expr);
+  for (const b of $('hand').children) b.classList.toggle('on', b.dataset.id === (state.hand || ''));
+  for (const b of $('mascot').children) b.classList.toggle('on', b.dataset.id === state.mascot);
+  $('mascotShow').checked = !!state.mascotShow; $('autoExpr').checked = !!state.autoExpr;
+}
+setInterval(() => {
+  const on = Date.now() - lastSeen < 3500;
+  $('conn').classList.toggle('on', on);
+  $('connTxt').textContent = on ? `본체 연결됨 (${lastVia})` : '본체를 찾는 중… 본체 창을 열어 두세요';
+}, 500);
+addEventListener('keydown', e => {
+  if (e.target.matches('input,select,textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'f') return cmd('calib');
+  if (k === 'escape') return cmd('reset');
+  const ex = EXPR.find(x => x[2] === k); if (ex) return $('expr').children[EXPR.indexOf(ex)].click();
+  const hd = HAND.find(x => x[2] === k); if (hd) return $('hand').children[HAND.indexOf(hd)].click();
+  const ms = MASCOT.find(x => x[2] === k); if (ms) return cmd('mascot', ms[0]);
+});
+// OBS WebSocket 설정 (이 창에만 저장)
+const WSK = APP + ':remote-ws';
+let wcfg = { on: false, host: 'localhost', port: 4455, pass: '' };
+try { Object.assign(wcfg, JSON.parse(localStorage.getItem(WSK) || '{}')); } catch (e) {}
+const q = new URLSearchParams(location.search);
+if (q.has('ws')) { wcfg.on = true; wcfg.port = +q.get('ws') || 4455; } if (q.has('wspw')) wcfg.pass = q.get('wspw'); if (q.has('wshost')) wcfg.host = q.get('wshost');
+$('wsOn').checked = wcfg.on; $('wsHost').value = wcfg.host; $('wsPort').value = wcfg.port; $('wsPass').value = wcfg.pass;
+if (wcfg.on) $('wsBox').open = true;
+function applyWs() {
+  wcfg = { on: $('wsOn').checked, host: $('wsHost').value.trim() || 'localhost', port: +$('wsPort').value || 4455, pass: $('wsPass').value };
+  try { localStorage.setItem(WSK, JSON.stringify(wcfg)); } catch (e) {}
+  ws.configure(wcfg);
+}
+for (const id of ['wsOn', 'wsHost', 'wsPort', 'wsPass']) $(id).addEventListener('change', applyWs);
+ws.configure(wcfg);
+render();
+post({ kind: 'hello' });   // 본체에 현재 상태 요청
+setInterval(() => post({ kind: 'hello' }), 3000);
+</script>
+</body>
+</html>

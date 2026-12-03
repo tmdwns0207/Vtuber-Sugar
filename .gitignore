@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+vtuber-avatar-builder/.venv/
+vtuber-avatar-builder/models/

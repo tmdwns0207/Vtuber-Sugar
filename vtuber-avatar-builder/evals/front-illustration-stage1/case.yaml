@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: front-illustration-stage1
+expected_outcome: |
+  Runs the stage-1 pipeline on the front illustration: measures the eye centres from a grid image, runs prepare_base.py with
+  name 각설탕 and id gaksultang, checks the eye/mouth measurements, assembles out/index.html (plus remote.html and README.md),
+  and prepares the Gemini expression prompts with make_prompts.py --stage expressions. Explains that the result is a web rig,
+  not Live2D, and tells the user how to use the expression prompts.
+context:
+  scaffold_script: place-files.sh
