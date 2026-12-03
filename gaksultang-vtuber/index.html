@@ -1044,7 +1044,7 @@ for (const hp of ART_HAIR_PARTS) { hp.spring = { el: null, th: 0, v: 0, k: hp.k,
 // 고개·몸 입체감 (그림 좌표 px, 고개 30도 기준)
 //  yawT: 머리 전체 평행 이동 / yawZ: 얼굴 중심 추가 이동(원근) / bodyYaw: 몸통 중심 이동 / slide: 몸 전체 평행 이동(도당)
 //  lag: 몸이 따라오는 속도(작을수록 늦게) / bodyFollow: 몸이 고개를 따라 도는 비율
-const HEAD3D = Object.assign({ yawT: 14, yawZ: 52, pitchT: 10, pitchZ: 36, bodyYaw: 60, bodyPitch: 8, slide: 0.45, bangX: 8, bangY: 5, lag: 5, bodyFollow: 0.35, rollFollow: 0.3 }, CFG.head3d || {});
+const HEAD3D = Object.assign({ yawT: 18, yawZ: 40, pitchT: 10, pitchZ: 22, bodyYaw: 60, bodyPitch: 8, slide: 0.45, bangX: 5, bangY: 4, lag: 5, bodyFollow: 0.35, rollFollow: 0.3 }, CFG.head3d || {});
 const artBody = { yaw: 0, pitch: 0, roll: 0 };
 const artState = { ready: false, failed: false };
 function boxW(x, y, x0, x1, y0, y1) {
@@ -1284,7 +1284,7 @@ void main(){
   const hm = window.ART_HAIR, hb = Uint8Array.from(atob(hm.b64), ch => ch.charCodeAt(0));
   const hair = (x, y) => { const fx = clamp(x / W * (hm.gw - 1), 0, hm.gw - 1), fy = clamp(y / H * (hm.gh - 1), 0, hm.gh - 1); const i = Math.floor(fx), j = Math.floor(fy), i1 = Math.min(i + 1, hm.gw - 1), j1 = Math.min(j + 1, hm.gh - 1), tx = fx - i, ty = fy - j; const g = (a, b) => hb[b * hm.gw + a] / 255; return lerp(lerp(g(i, j), g(i1, j), tx), lerp(g(i, j1), g(i1, j1), tx), ty); };
   // 꼭짓점별 고정 가중치
-  const wB = new Float32Array(N), wR = new Float32Array(N), wZ = new Float32Array(N), wH = new Float32Array(N), wF = new Float32Array(N), wHair = new Float32Array(N), wJaw = new Float32Array(N), wCL = new Float32Array(N), wCR = new Float32Array(N), wSw = SWING.map(() => new Float32Array(N));
+  const wB = new Float32Array(N), wR = new Float32Array(N), wZ = new Float32Array(N), wZv = new Float32Array(N), wZh = new Float32Array(N), wH = new Float32Array(N), wF = new Float32Array(N), wHair = new Float32Array(N), wJaw = new Float32Array(N), wCL = new Float32Array(N), wCR = new Float32Array(N), wSw = SWING.map(() => new Float32Array(N));
   const eId = new Int8Array(N), eU = new Float32Array(N), eLash = new Float32Array(N), eLow = new Float32Array(N), eW = new Float32Array(N);
   const g2 = (x, y, cx, cy, sx, sy) => Math.exp(-(((x - cx) / sx) ** 2 + ((y - cy) / sy) ** 2) / 2);
   for (let k = 0; k < N; k++) {
@@ -1300,8 +1300,11 @@ void main(){
     // 머리 깊이(구 모양): 얼굴 중심 1 → 윤곽 0 → 바깥 머리카락은 살짝 반대로(-) 움직여 고개 돌림에 입체감
     //  (가장자리로 갈수록 완만하게 줄어드는 코사인 곡선: 윤곽 근처에서 그물망이 접혀 얼굴이 잘려 보이지 않게)
     //  위쪽은 반지름을 크게(560): 정수리도 이마와 비슷하게 움직여 머리카락이 이마에서 끊겨 보이지 않게
-    { const rz = Math.hypot((x - 752) / 330, (y - 525) / (y < 525 ? 560 : 290));
-      wZ[k] = (rz < 1 ? 0.5 + 0.5 * Math.cos(Math.PI * rz) : -0.12 * smoothstep(1, 1.6, rz)) * wH[k]; }
+    { const ry = y < 525 ? 560 : 290, dep = r => (r < 1 ? 0.5 + 0.5 * Math.cos(Math.PI * r) : -0.12 * smoothstep(1, 1.6, r)) * wH[k];
+      wZ[k] = dep(Math.hypot((x - 752) / 330, (y - 525) / ry));
+      //  움직이는 방향의 반대쪽(뒤따르는 쪽)은 늘어나지 않게 통째로 이동: 세로로만 줄어드는 값(좌우용), 가로로만 줄어드는 값(숙일 때 위쪽용)
+      //  가운데 선(x=752 / y=525)에서 wZ와 값이 같아 이어짐
+      wZv[k] = dep(Math.abs(y - 525) / ry); wZh[k] = dep(Math.abs(x - 752) / 330); }
     // 몸통 회전(원통): 가운데(목·지퍼)는 많이, 어깨 끝은 거의 안 움직여 몸이 미끄러지지 않고 돌아 보이게
     { const rb = Math.min(Math.abs(x - 752) / 600, 1); wB[k] = 0.5 + 0.5 * Math.cos(Math.PI * rb); }
     wHair[k] = hair(x, y) * (1 - smoothstep(640, 720, y)) * wH[k] * clamp(Math.abs(y - 330) / 300, 0, 1);
@@ -1408,12 +1411,12 @@ void main(){
   };
   img.src = window.ART_TEX;
   Object.assign(artState, { gl, prog, vao, pBuf, idxCount: idx.length, vaoB, pBufB, idxBCount: idxB.length, vaoW, idxWCount: idxW.length, hpPart, hpWt, wWave, wHandF, wWaveL, wHandFL, wArmR, wArmL, posB, wBg, uM: gl.getUniformLocation(prog, 'M'), uni, WE: new Float32Array(11), N, NG, X, Y, pos,
-    wB, wR, wZ, wH, wF, wHair, wJaw, wCL, wCR, wSw, eId, eU, eLash, eLow, eW, ready: true });
+    wB, wR, wZ, wZv, wZh, wH, wF, wHair, wJaw, wCL, wCR, wSw, eId, eU, eLash, eLow, eW, ready: true });
   return true;
 }
 
 function deformArt(F) {
-  const A = artState, { wB, wArmR, wArmL, wR, wHandF, wWave, wWaveL, wHandFL, hpPart, hpWt, X, Y, pos, posB, wBg, wZ, wH, wF, wHair, wJaw, wCL, wCR, wSw, eId, eU, eLash, eLow, eW } = A;
+  const A = artState, { wB, wZv, wZh, wArmR, wArmL, wR, wHandF, wWave, wWaveL, wHandFL, hpPart, hpWt, X, Y, pos, posB, wBg, wZ, wH, wF, wHair, wJaw, wCL, wCR, wSw, eId, eU, eLash, eLow, eW } = A;
   const [px, py] = ART.PIV;
   const swS = SWING.map((sw, i) => Math.sin((F.swing && F.swing[i]) || 0)), swC = SWING.map((sw, i) => Math.cos((F.swing && F.swing[i]) || 0));
   const sb = Math.sin(F.bodyRot), cb = Math.cos(F.bodyRot);
@@ -1458,14 +1461,18 @@ function deformArt(F) {
     // 고개 돌림: 얼굴 중심일수록 크게 움직여 입체감
     const h = wH[k] * keep, f = wF[k];
     // 머리 전체가 함께 이동하고(h), 얼굴 중심은 조금 더 움직여 입체감(f)
-    const z = wZ[k] * keep;
+    //  돌아가는 방향 쪽만 눌리고(원근), 반대쪽은 늘어나지 않게 통째로 따라 이동
+    const z = ((X[k] - 752) * F.tx < 0 ? wZv[k] : wZ[k]) * keep;
+    //  숙일 때는 위쪽(이마·정수리)을 통째로 이동해 늘어나지 않게, 턱 쪽만 눌림. 들 때는 턱이 너무 올라가 목이 늘어나지 않게 기존 곡선
+    const zp = (F.ty < 0 && Y[k] < 525 ? wZh[k] : wZ[k]) * keep;
     //  얼굴 중심은 크게, 머리 윤곽은 적게 움직여 돌아가는 쪽은 좁아지고 반대쪽은 넓어짐 (평행 이동처럼 보이지 않게)
     x += F.tx * (HEAD3D.yawT * h + HEAD3D.yawZ * z) + wHair[k] * F.hair * keep;
     //  끄덕임도 같은 원리: 숙이면 턱 쪽이 눌리고 이마·정수리가 넓어짐
-    y += -F.ty * (HEAD3D.pitchT * h + HEAD3D.pitchZ * z);
-    // 몸통이 고개를 늦게 일부 따라 돎 (머리도 몸 위에 있으므로 같이 실림)
-    x += (F.byaw || 0) * HEAD3D.bodyYaw * wB[k];
-    y -= (F.bpitch || 0) * HEAD3D.bodyPitch * wB[k] * clamp((2000 - y) / 1300, 0, 1);
+    y += -F.ty * (HEAD3D.pitchT * h + HEAD3D.pitchZ * zp);
+    // 몸통이 고개를 늦게 일부 따라 돎. 머리는 늦지 않게 목표 위치를 바로 씀(멈춘 뒤 얼굴이 끌려가며 늘어나 보이지 않게)
+    { const by = lerp(F.byaw || 0, F.tx * HEAD3D.bodyFollow, h), bp = lerp(F.bpitch || 0, F.ty * HEAD3D.bodyFollow, h);
+      x += by * HEAD3D.bodyYaw * wB[k];
+      y -= bp * HEAD3D.bodyPitch * wB[k] * clamp((2000 - y) / 1300, 0, 1); }
     // 앞머리(2번째 그리기)는 얼굴보다 앞에 있으므로 더 크게 움직이고 머리카락 흔들림도 더 받음
     const ob = wBg[k];
     let xb = x + ob * (F.tx * HEAD3D.bangX + F.hair * 0.8), yb = y - ob * F.ty * HEAD3D.bangY;
@@ -1704,7 +1711,7 @@ function renderArt(R, t, dt) {
 // 테스트용: 이미지 한 장으로 얼굴 추적 결과 확인
 window.__track = { detect: async src => { const im = new Image(); im.src = src; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0);
   const r = faceLm.detectForVideo(c, mpNow()); return { lm: r.faceLandmarks[0] && r.faceLandmarks[0].length, mat: r.facialTransformationMatrixes && r.facialTransformationMatrixes[0] && Array.from(r.facialTransformationMatrixes[0].data), raw: r.faceLandmarks[0] ? rawFromFace(r.faceLandmarks[0], bsMap(r)) : null }; } };
-window.__art = { state: artState, deform: F => deformArt(F) };   // 테스트용
+window.__art = { state: artState, deform: F => deformArt(F), head3d: HEAD3D };   // 테스트용
 window.__deformBench = () => { if (artState.ready) deformArt({ hairParts: true, tx: 0.3, ty: 0.1, roll: 0.05, bodyRot: 0.01, bx: 0, by: 0, breath: 0.5, gazeX: 0.2, mouthForm: 0.2, jaw: 3, hair: 2, swing: SWING.map(() => 0.01), eyes: [{ open: 0.5, happy: 0, squint: 0.2, tilt: 0 }, { open: 0.5, happy: 0, squint: 0.2, tilt: 0 }] }); };
 function applyModel() {
   let art = S.model !== 'vector' && !MASCOT_ONLY;   // 마스코트 단독 모드에서는 원화 캐릭터를 그리지 않음
