@@ -399,6 +399,7 @@ select{font:inherit;width:100%;padding:4px;border-radius:8px;border:1px solid va
     <label class="rng">머리 움직임 감도 <input type="range" id="optHeadSens" min="0.5" max="2" step="0.05"></label>
     <label class="rng">표정 인식 감도 <input type="range" id="optExprSens" min="0.5" max="2" step="0.05"></label>
     <label class="rng">움직임 부드러움 <input type="range" id="optSmooth" min="0.4" max="2" step="0.05"></label>
+    <label class="rng" title="호흡·시선·머리카락 바람·말할 때 끄덕임·표정에 따른 몸짓의 크기. 맨 왼쪽은 끔">자연스러운 움직임 <input type="range" id="optLife" min="0" max="1.5" step="0.05"></label>
   </section>
 
   <section>
@@ -506,6 +507,11 @@ const CFG = Object.assign({
     { xs: [585, 600, 615, 630, 645, 660, 675, 690, 697], top: [498, 486, 479, 474, 472, 472, 474, 482, 492], low: [505, 518, 527, 533, 535, 534, 531, 525, 515], closed: [516, 516, 518, 519, 519, 518, 517, 515, 514] },
     { xs: [795, 808, 822, 836, 850, 864, 878, 892, 905], top: [500, 482, 470, 466, 465, 466, 470, 477, 488], low: [506, 514, 520, 522, 523, 522, 520, 515, 500], closed: [506, 508, 509, 509, 508, 507, 504, 501, 499] },
   ],
+  // 거의 감긴 눈 그림(표정 레이어 eye_n)의 눈 윤곽: eyes와 같은 xs 지점의 위 속눈썹 윗선·아래 눈꺼풀 (없으면 뜬 눈을 눌러서 표현)
+  eyeNarrow: [
+    { top: [492, 493, 495, 497, 497, 497, 497, 499, 501], low: [506, 517, 525, 529, 529, 527, 525, 522, 514] },
+    { top: [504, 495, 491, 490, 490, 489, 487, 485, 484], low: [508, 514, 519, 521, 522, 522, 520, 515, 501] },
+  ],
   // 표정 그림별 눈 윤곽 차이 [왼눈 위, 왼눈 아래, 오른눈 위, 오른눈 아래] (+ = 아래)
   eyeOfs: { smile: [3, -15, 7, -11], angry: [3, -5, 7, -3], shy: [0, -8, 5, 2], sad: [-2, -3, 2, 2], surprise: [-12, 10, -10, 17], sleepy: [18, 0, 15, 7], wink: [-2, 0, 0, 0], tease: [0, 0, 0, 7] },
   eyeEllipses: [[640, 478, 92, 72], [850, 474, 96, 70]],   // 감은 눈 그림으로 넘어갈 때 쓰는 눈 영역 (cx, cy, rx, ry)
@@ -532,7 +538,7 @@ const CFG = Object.assign({
 
 // ---------------------------------------------------------------- 설정
 const LS_KEY = CFG.id + '-rig-v1';
-const DEF = { mirror: true, preview: false, autoExpr: true, gesture: true, headSens: 1, exprSens: 1, smooth: 1,
+const DEF = { mirror: true, preview: false, autoExpr: true, gesture: true, headSens: 1, exprSens: 1, smooth: 1, life: 1,
   mic: false, micGain: 1.5, bg: 'soft', charScale: 1, charX: 0, charY: 0,
   mascot: true, mascotFollow: true, mascotScale: 1, mascotX: 862, mascotY: 900, camId: '', model: 'art', perf: 'high', exprCal: {}, evOn: true, evBubble: true, evChat: false, evBig: 10000, wsOn: false, wsHost: 'localhost', wsPort: 4455, wsPass: '' };
 const S = { ...DEF };
@@ -540,7 +546,7 @@ try { Object.assign(S, JSON.parse(localStorage.getItem(LS_KEY) || '{}')); } catc
 const save = () => { try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) {} };
 const qs = new URLSearchParams(location.search);
 // 설정 주소(?cfg=): 다른 브라우저(OBS 브라우저 소스 등)로 설정을 옮김. 받은 설정은 그쪽에도 저장
-const CFG_KEYS = ['mirror', 'autoExpr', 'gesture', 'headSens', 'exprSens', 'smooth', 'mic', 'micGain', 'charScale', 'charX', 'charY',
+const CFG_KEYS = ['mirror', 'autoExpr', 'gesture', 'headSens', 'exprSens', 'smooth', 'life', 'mic', 'micGain', 'charScale', 'charX', 'charY',
   'mascot', 'mascotFollow', 'mascotScale', 'mascotX', 'mascotY', 'model', 'perf', 'exprCal', 'evOn', 'evBubble', 'evChat', 'evBig'];
 const CFG_WS_KEYS = ['wsOn', 'wsHost', 'wsPort', 'wsPass'];
 const b64u = { enc: str => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
@@ -735,19 +741,27 @@ function trackMotion(m, x, y, a, dt) {
   m.vx = ease(m.vx, (x - m.x) / dt, 25, dt); m.vy = ease(m.vy, (y - m.y) / dt, 25, dt); m.va = ease(m.va, (a - m.a) / dt, 25, dt);
   m.x = x; m.y = y; m.a = a;
 }
+// 끝부분이 뿌리보다 늦게 따라오는 흔들림(th2): 가닥이 통째로 도는 대신 휘어 보임. 멈춰 있을 때는 th와 같아 모양이 변하지 않음
+const hairBounce = { y: 0, v: 0 };   // 끄덕일 때 머리카락이 위아래로 한 박자 늦게 출렁임(px)
 function stepPhysics(dt, t) {
+  const L = lifeK(), gust = noise1(t * 0.45, 3) * 0.6 + noise1(t * 1.3, 4) * 0.4;   // 모든 가닥이 함께 받는 약한 바람
   const steps = Math.ceil(dt / (1 / PERF().phys));
   const h = dt / steps;
   for (const s of springs) {
     const m = motion[s.src];
-    const target = -m.a * s.grav + Math.sin(t * 1.3 + s.phase) * 1.2;
+    const sway = L > 0 ? (gust * 1.1 + noise1(t * 0.8 + s.phase * 7, 5) * 1.1) * L : Math.sin(t * 1.3 + s.phase) * 1.2;
+    const target = -m.a * s.grav + sway;
     for (let i = 0; i < steps; i++) {
       const acc = s.k * (target - s.th) - s.d * s.v + s.dir * s.drag * m.vx * s.k / 10 - s.ang * m.va * s.k / 10;
       s.v += acc * h; s.th += s.v * h;
+      if (Math.abs(s.th) > s.max) { s.th = clamp(s.th, -s.max, s.max); s.v = 0; }   // 한계에 닿으면 멈춤 (속도가 남으면 끝에 붙어 있음)
+      if (s.tip) { s.v2 += (s.k * 1.3 * (s.th - s.th2) - s.d * 1.5 * s.v2) * h; s.th2 += s.v2 * h; }
     }
-    s.th = clamp(s.th, -s.max, s.max);
-    if (s.el) s.el.setAttribute('transform', `rotate(${f1(s.th)})`);
+    if (s.tip) s.th2 = clamp(s.th2, -s.max * 1.2, s.max * 1.2);
+    if (s.el && (s.src === 'mascot' || !artState.active)) s.el.setAttribute('transform', `rotate(${f1(s.th)})`);
   }
+  for (let i = 0; i < steps; i++) { hairBounce.v += (70 * (-motion.head.vy * 0.03 * L - hairBounce.y) - 7 * hairBounce.v) * h; hairBounce.y += hairBounce.v * h; }
+  hairBounce.y = clamp(hairBounce.y, -7, 7);
 }
 
 // =====================================================================
@@ -917,6 +931,7 @@ function render(R, t, dt) {
   $('headBack').setAttribute('transform', headT);
   trackMotion(motion.head, nx + R.angleX * 2.2, ny - R.angleY * 1.5, R.angleZ, dt);
   trackMotion(motion.body, bx, by, bz, dt);
+  if (artState.active) return;   // 원화 모델일 때 숨겨진 벡터 그림은 갱신하지 않음 (물리에 쓰는 움직임만 계산)
   // 시차(패럴랙스)로 3D 회전 흉내
   $('face').setAttribute('d', facePath(tx, ty));
   $('faceShade').setAttribute('transform', `translate(${f1(tx * 14)},${f1(-ty * 6)})`);
@@ -964,10 +979,8 @@ function render(R, t, dt) {
 // 원화 모델 + 포즈 그림이 있으면 손동작은 포즈 그림으로 (스프라이트 손은 숨김)
 const MIRX = x => ART.W - x;
 function poseL() {
-  const R0 = window.ART_POSE || { heartTip: [1245, 615], wave: { piv: [1232, 912], box: [1085, 480, 1465, 915] }, rect: [880, 500, 1493, 2000] }, L = window.ART_POSE_L || {};
-  return { heartTip: L.heartTip || [MIRX(R0.heartTip[0]), R0.heartTip[1]],
-    wave: L.wave || { piv: [MIRX(R0.wave.piv[0]), R0.wave.piv[1]], box: [MIRX(R0.wave.box[2]), R0.wave.box[1], MIRX(R0.wave.box[0]), R0.wave.box[3]] },
-    rect: L.rect || [MIRX(R0.rect[2]), R0.rect[1], MIRX(R0.rect[0]), R0.rect[3]], has: !!window.ART_POSE_L };
+  const R0 = window.ART_POSE || { heartTip: [1245, 615] }, L = window.ART_POSE_L || {};
+  return { heartTip: L.heartTip || [MIRX(R0.heartTip[0]), R0.heartTip[1]], has: !!window.ART_POSE_L };
 }
 const poseW = {};   // 포즈 레이어별 보이는 정도 (오른팔 'v', 왼팔 'L:v')
 const poseMode = () => !!(window.ART_POSE && artState.active && artState.poseReady);
@@ -1025,13 +1038,13 @@ function interp(xs, ys, x) {
 const artSprings = {
   hair: { el: null, th: 0, v: 0, k: 55, d: 5, drag: 0.07, grav: 0.45, ang: 0.12, dir: 1, max: 20, src: 'head', phase: 7 },
 };
-const SWING = (CFG.swing || []).map(sw => ({ ...sw, spring: { el: null, th: 0, v: 0, k: sw.k || 30, d: sw.d || 3.5, drag: sw.drag ?? 0.06, grav: sw.grav ?? 0.9, ang: 0.08, dir: 1, max: sw.max || 3, src: 'body', phase: sw.phase || 8 } }));
+const SWING = (CFG.swing || []).map(sw => ({ ...sw, spring: { el: null, tip: 1, th2: 0, v2: 0, th: 0, v: 0, k: sw.k || 30, d: sw.d || 3.5, drag: sw.drag ?? 0.06, grav: sw.grav ?? 0.9, ang: 0.08, dir: 1, max: sw.max || 3, src: 'body', phase: sw.phase || 8 } }));
 SWING.forEach(sw => springs.push(sw.spring));
 Object.values(artSprings).forEach(s => springs.push(s));
 // 원화 머리카락 가닥별 흔들림: 뿌리(pivot)를 축으로 회전, 끝으로 갈수록 크게 (가중치 = 뿌리에서의 거리)
 //  box: 영향 범위, r: [가중치 0인 거리, 1인 거리], down: 아래로 늘어진 가닥(세로 거리 기준), mask: 머리카락 지도로 얼굴 보호
 const ART_HAIR_PARTS = (CFG.hairParts || []).map(h => ({ ...h }));
-for (const hp of ART_HAIR_PARTS) { hp.spring = { el: null, th: 0, v: 0, k: hp.k, d: hp.d, drag: hp.drag, grav: hp.grav, ang: 0.1, dir: hp.piv[0] < 752 ? 1 : 1, max: hp.max, src: 'head', phase: hp.phase }; springs.push(hp.spring); }
+for (const hp of ART_HAIR_PARTS) { hp.spring = { el: null, tip: 1, th2: 0, v2: 0, th: 0, v: 0, k: hp.k, d: hp.d, drag: hp.drag, grav: hp.grav, ang: 0.1, dir: hp.piv[0] < 752 ? 1 : 1, max: hp.max, src: 'head', phase: hp.phase }; springs.push(hp.spring); }
 
 const artState = { ready: false, failed: false };
 function boxW(x, y, x0, x1, y0, y1) {
@@ -1059,8 +1072,9 @@ uniform vec4 FR; uniform float WE[11]; uniform vec4 EB; uniform vec3 MB; uniform
 uniform float ET[18]; uniform float EW[18]; uniform float EC[18]; uniform vec4 EX; uniform vec4 ED; uniform vec3 GZ; uniform vec2 CK;
 uniform sampler2D BU; uniform sampler2D BA; uniform vec4 BR; uniform float uBang; uniform float uPass;
 uniform sampler2D BW; uniform float BWS; uniform vec4 BWQ; uniform vec4 BWL; uniform vec4 BWR; uniform float BWA;
-uniform sampler2DArray PI; uniform sampler2DArray PM; uniform vec4 PR; uniform vec4 PRL; uniform float PNR; uniform vec4 PW;
+uniform sampler2DArray PI; uniform vec4 ARM;   // 팔 그림 배열 / ARM = 그릴 층 번호·불투명도·내린 팔의 팔꿈치 높이(0~1)·접힌 팔뚝 숨김
 uniform float VW[5]; uniform vec3 MC;
+uniform float NT[18]; uniform float NW[18]; uniform vec2 NS;   // 거의 감긴 눈의 윤곽 / NS = 거의 감긴 눈·작은 입 레이어 있음
 out vec4 o;
 const vec2 WH = vec2(${ART.W}.0, ${ART.H}.0);
 vec2 gxv, gyv, gx, gy;
@@ -1090,6 +1104,9 @@ vec3 comp(vec2 rr){
   return eyeIris(cheeks(c, rr, bb.a), rr, bb.a);
 }
 vec3 closedL(vec2 rr){ return textureGrad(F, vec3(fOf(rr), 1.0), gx, gy).rgb * textureGrad(T, rr / WH, gxv, gyv).a; }
+// 거의 감긴 눈 그림(17)을 쓰는 비중: 기본 표정에서 반쯤 감겼을 때부터
+float narrowW(float p){ return NS.x * GZ.z * smoothstep(0.32, 0.5, p); }
+vec3 narrowL(vec2 rr){ return textureGrad(F, vec3(fOf(rr), 17.0), gx, gy).rgb * textureGrad(T, rr / WH, gxv, gyv).a; }
 vec3 blinkEye(vec3 c, vec2 r, int e, float p){
   float x0 = e == 0 ? EX.x : EX.z, x1 = e == 0 ? EX.y : EX.w;
   float u = (r.x - x0) / (x1 - x0);
@@ -1100,13 +1117,25 @@ vec3 blinkEye(vec3 c, vec2 r, int e, float p){
   float cl = mix(EC[k], EC[k + 1], t);
   // p > 0: 위 눈꺼풀이 내려옴 / p < 0: 눈을 위아래로 조금 더 크게 뜸
   float line = p >= 0.0 ? mix(top, cl - 5.0, p) : top + p * 14.0, bot = p >= 0.0 ? mix(low, cl + 6.0, p) : low - p * 4.0;
-  if (r.y < min(top, line) || r.y > max(low, bot)) return c;
+  float nw = narrowW(p), up = top - 26.0;
+  if (r.y < up || r.y > max(low, bot)) return c;
   vec3 res;
-  if (r.y < line || r.y > bot) res = closedL(r);
+  if (r.y < line) {   // 눈꺼풀 피부는 속눈썹 선을 따라 늘어나고(잘린 경계가 없음), 많이 감기면 감은 눈 그림의 피부로
+    res = comp(vec2(r.x, up + (r.y - up) * (top - up) / max(line - up, 0.5)));
+    float cw = smoothstep(0.35, 0.7, p) * (1.0 - nw) * smoothstep(up, up + 10.0, r.y);
+    if (cw > 0.001) res = mix(res, closedL(r), cw);
+  } else if (r.y > bot) res = closedL(r);
   else res = comp(vec2(r.x, top + (r.y - line) * (low - top) / max(bot - line, 0.5)));
+  if (nw > 0.0) {   // 속눈썹 선을 같은 높이에 맞춰 놓고 바꾸므로 선이 두 겹으로 보이지 않음
+    float nt = mix(NT[k], NT[k + 1], t) - 3.0, nl = mix(NW[k], NW[k + 1], t) + 4.0;
+    float ny = r.y < line ? up + (r.y - up) * (nt - up) / max(line - up, 0.5) : r.y < bot ? nt + (r.y - line) * (nl - nt) / max(bot - line, 0.5) : r.y + (nl - bot) * smoothstep(12.0, 0.0, r.y - bot);
+    float gw = r.y > line ? smoothstep(0.0, 0.35, u) * smoothstep(1.0, 0.65, u) : 0.0;
+    res = mix(res, narrowL(vec2(r.x - GZ.x * gw, ny)), nw);
+  }
   return mix(c, res, smoothstep(0.0, 0.07, u) * smoothstep(1.0, 0.93, u));
 }
 void main(){
+  if (uPass > 2.5) { vec4 a = texture(PI, vec3(v, ARM.x)); float k = a.a * ARM.y * (1.0 - ARM.w * smoothstep(ARM.z, ARM.z + 0.03, v.y)); o = vec4(a.rgb * k, k); return; }   // 팔 층
   vec4 b = texture(T, v);
   vec2 r = v * WH;
   // 앞머리 분리: BU = 앞머리 아래 이마·눈썹 그림(알파 = 앞머리 구역), BA = 앞머리 알파
@@ -1125,7 +1154,6 @@ void main(){
   if (uPass > 0.5) { o = b * ba; return; }   // 2번째 그리기: 앞머리만 (더 크게 움직이는 그물망 위치로)
   vec2 fu = fOf(r);
   gx = dFdx(fu); gy = dFdy(fu); gxv = dFdx(v); gyv = dFdy(v);
-  vec2 pgx = dFdx((r - PR.xy) / (PR.zw - PR.xy)), pgy = dFdy((r - PR.xy) / (PR.zw - PR.xy));
   if (uFace > 0.5 && b.a > 0.0 && fu.x > 0.0 && fu.x < 1.0 && fu.y > 0.0 && fu.y < 1.0) {
     vec2 ed = min(fu, 1.0 - fu) * (FR.zw - FR.xy);
     float edge = smoothstep(0.0, 28.0, min(ed.x, ed.y));
@@ -1133,8 +1161,10 @@ void main(){
     for (int i = 2; i < 11; i++) if (WE[i] > 0.001) c = mix(c, textureGrad(F, vec3(fu, float(i)), gx, gy).rgb * b.a, WE[i] * edge);
     c = eyeIris(cheeks(c, r, b.a), r, b.a);
     if (abs(EB.x) + abs(EB.y) > 0.001) {
-      c = blinkEye(c, r, 0, EB.x); c = blinkEye(c, r, 1, EB.y);
       float mL = ell(r, EL), mR = ell(r, ER);
+      float nq = narrowW(EB.x) * mL + narrowW(EB.y) * mR;
+      if (nq > 0.001) c = mix(c, narrowL(r), nq);   // 눈꼬리 바깥 속눈썹까지 함께 바뀜
+      c = blinkEye(c, r, 0, EB.x); c = blinkEye(c, r, 1, EB.y);
       c = mix(c, textureGrad(F, vec3(fu, 1.0), gx, gy).rgb * b.a, smoothstep(0.82, 1.0, EB.x) * mL + smoothstep(0.82, 1.0, EB.y) * mR);
     }
     if (MB.z > 0.001) c = mix(c, textureGrad(F, vec3(fu, 2.0), gx, gy).rgb * b.a, MB.z * ell(r, MM) * edge);
@@ -1145,9 +1175,19 @@ void main(){
       float mc = (1.0 - smoothstep(0.8, 1.0, length((r - vec2(MC.x, MC.y - 4.0)) / vec2(MC.z * 0.93, 25.0)))) * smoothstep(0.0, 0.25, MB.y);
       if (mc > 0.001) c = mix(c, mix(comp(vec2(r.x, MC.y - 30.0)), comp(vec2(r.x, MC.y + 24.0)), clamp((r.y - MC.y + 30.0) / 54.0, 0.0, 1.0)), mc);
       // 모음별 입(0 = 아/말하기, 13~16 = 이·우·에·오)을 비율대로 섞음
-      vec2 mf = fOf(vec2(r.x, MC.y + (r.y - MC.y) / s)); vec3 acc = vec3(0.0); float aa = 0.0;
+      //  살짝 벌린 입은 작은 입 그림(18)으로. 넘어가는 순간의 폭·높이를 서로 맞춤
+      float mw = MB.y < 0.36 ? mix(1.14, 1.0, MB.y / 0.36) : mix(1.0, 1.45, smoothstep(0.36, 0.8, MB.y));   // 작은 입 폭 = 1
+      float sw = NS.y * (1.0 - smoothstep(0.34, 0.46, MB.y));
+      vec3 acc = vec3(0.0); float aa = 0.0;
       for (int i = 0; i < 5; i++) if (VW[i] > 0.001) {
-        vec4 tk = textureGrad(F, vec3(mf, i == 0 ? 0.0 : float(12 + i)), gx, gy / s);
+        bool sm = NS.y > 0.5 && (i == 0 || i == 1 || i == 3);   // 아·이·에
+        float sx = sm && i != 1 ? mw / 1.45 : 1.0, sm2 = i == 1 ? mw * 1.3 : mw;
+        vec4 tk = textureGrad(F, vec3(fOf(vec2(MC.x + (r.x - MC.x) / sx, MC.y + (r.y - MC.y) / s)), i == 0 ? 0.0 : float(12 + i)), gx / sx, gy / s);
+        if (sm && sw > 0.0) {
+          float sy = max(MB.y, 0.05) / 0.38;
+          vec4 t2 = textureGrad(F, vec3(fOf(vec2(MC.x - 2.0 + (r.x - MC.x) / sm2, MC.y + (r.y - MC.y) / sy)), 18.0), gx / sm2, gy / sy);
+          float ta = mix(tk.a, t2.a, sw); tk = vec4(ta > 0.001 ? mix(tk.rgb * tk.a, t2.rgb * t2.a, sw) / ta : tk.rgb, ta);
+        }
         acc += VW[i] * tk.rgb * tk.a; aa += VW[i] * tk.a;
       }
       if (aa > 0.001) c = mix(c, acc / aa * b.a, aa * smoothstep(0.0, 0.08, MB.y));
@@ -1155,26 +1195,14 @@ void main(){
     b.rgb = c;
   }
   b.rgb = mix(b.rgb, un.rgb * b.a, un.a * inB);   // 1번째 그리기: 앞머리 구역은 앞머리 없는 이마로
-  // 손동작 포즈: 바뀐 팔 영역(마스크)을 포즈 그림으로 교체 (원래 팔은 사라지고 배경이 되는 곳은 투명)
-  // 레이어 번호가 PNR 이상이면 왼팔 포즈(사각형 PRL)
-  for (int j = 0; j < 2; j++) {
-    float li = j == 0 ? PW.x : PW.z, lw = j == 0 ? PW.y : PW.w;
-    if (lw < 0.001) continue;
-    vec4 rc = li >= PNR - 0.5 ? PRL : PR;
-    vec2 pu = (r - rc.xy) / (rc.zw - rc.xy);
-    if (pu.x <= 0.0 || pu.x >= 1.0 || pu.y <= 0.0 || pu.y >= 1.0) continue;
-    vec2 qx = pgx * (PR.zw - PR.xy) / (rc.zw - rc.xy), qy = pgy * (PR.zw - PR.xy) / (rc.zw - rc.xy);
-    vec4 pi = textureGrad(PI, vec3(pu, li), qx, qy); float m = textureGrad(PM, vec3(pu, li), qx, qy).r * lw;
-    b = mix(b, vec4(pi.rgb * pi.a, pi.a), m);
-  }
   o = b;
 }`));
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   const U = n => gl.getUniformLocation(prog, n);
-  const uni = { face: U('uFace'), FR: U('FR'), WE: U('WE'), EB: U('EB'), MB: U('MB'), EL: U('EL'), ER: U('ER'), MM: U('MM'), ED: U('ED'), VW: U('VW'), MC: U('MC'), BWS: U('BWS'), GZ: U('GZ'), CK: U('CK'), BR: U('BR'), bang: U('uBang'), pass: U('uPass'), BWQ: U('BWQ'), BWL: U('BWL'), BWR: U('BWR'), BWA: U('BWA'), PR: U('PR'), PRL: U('PRL'), PNR: U('PNR'), PW: U('PW') };
+  const uni = { face: U('uFace'), FR: U('FR'), WE: U('WE'), EB: U('EB'), MB: U('MB'), EL: U('EL'), ER: U('ER'), MM: U('MM'), ED: U('ED'), VW: U('VW'), MC: U('MC'), BWS: U('BWS'), GZ: U('GZ'), CK: U('CK'), BR: U('BR'), bang: U('uBang'), pass: U('uPass'), BWQ: U('BWQ'), BWL: U('BWL'), BWR: U('BWR'), BWA: U('BWA'), ARM: U('ARM') };
   gl.useProgram(prog); gl.uniform3f(U('MC'), CFG.mouth.cx, CFG.mouth.cy, CFG.mouth.hw); gl.uniform1f(U('BWS'), (CFG.eyes[0].xs[8] + CFG.eyes[1].xs[0]) / 2 - 4);
-  gl.uniform1i(U('T'), 0); gl.uniform1i(U('F'), 1); gl.uniform1i(U('BU'), 2); gl.uniform1i(U('BA'), 3); gl.uniform1i(U('BW'), 4); gl.uniform1i(U('PI'), 5); gl.uniform1i(U('PM'), 6);
+  gl.uniform1i(U('T'), 0); gl.uniform1i(U('F'), 1); gl.uniform1i(U('BU'), 2); gl.uniform1i(U('BA'), 3); gl.uniform1i(U('BW'), 4); gl.uniform1i(U('PI'), 5);
   // 앞머리 분리 텍스처 (아래층 이마 / 앞머리 알파)
   const BD = window.ART_BANGS;
   const btex = [gl.createTexture(), gl.createTexture()];
@@ -1185,26 +1213,24 @@ void main(){
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   });
   gl.activeTexture(gl.TEXTURE0);
-  // 손동작 포즈 텍스처 배열: PI = 포즈 그림(RGBA), PM = 바뀐 팔 마스크
-  // 왼팔 포즈(window.ART_POSE_L, 선택)는 같은 배열 뒤쪽(6~11번)에 넣음. 크기는 오른팔과 같아야 함
+  // 팔 그림 배열(PI): 오른팔 손동작 · 왼팔 손동작(window.ART_POSE_L, 선택. 크기는 오른팔과 같아야 함) · 내린 팔 2장
   const PD = window.ART_POSE, PDL = (PD && window.ART_POSE_L && window.ART_POSE_L.w === PD.w && window.ART_POSE_L.h === PD.h) ? window.ART_POSE_L : null;
-  const NPR = PD ? PD.names.length : 1, NP = NPR + (PDL ? PDL.names.length : 0), pw = PD ? PD.w : 1, ph = PD ? PD.h : 1;
-  const ptex = [gl.createTexture(), gl.createTexture()];
-  ptex.forEach((tx, i) => {
-    gl.activeTexture(gl.TEXTURE5 + i); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tx);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.floor(Math.log2(Math.max(pw, ph))) + 1, gl.RGBA8, pw, ph, NP);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  });
+  const pimg = PD ? [...PD.img, ...(PDL ? PDL.img : []), PD.low, PDL && PDL.low].filter(Boolean) : [], lowLayer = PD ? PD.names.length + (PDL ? PDL.names.length : 0) : 0;
+  const ptex = gl.createTexture(), pw = PD ? PD.w : 1, ph = PD ? PD.h : 1;
+  gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D_ARRAY, ptex);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.floor(Math.log2(Math.max(pw, ph))) + 1, gl.RGBA8, pw, ph, Math.max(1, pimg.length));
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.activeTexture(gl.TEXTURE0);
-  if (PD) Promise.all([...PD.img, ...(PDL ? PDL.img : []), ...PD.mask, ...(PDL ? PDL.mask : [])].map(src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = src; })))
+  if (PD) Promise.all(pimg.map(src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = src; })))
     .then(ims => {
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-      ims.forEach((im, i) => { const t = i < NP ? 0 : 1; gl.activeTexture(gl.TEXTURE5 + t); gl.bindTexture(gl.TEXTURE_2D_ARRAY, ptex[t]); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i % NP, pw, ph, 1, gl.RGBA, gl.UNSIGNED_BYTE, im); });
-      ptex.forEach((tx, t) => { gl.activeTexture(gl.TEXTURE5 + t); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tx); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); });
+      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D_ARRAY, ptex);
+      ims.forEach((im, i) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, pw, ph, 1, gl.RGBA, gl.UNSIGNED_BYTE, im));
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
       gl.activeTexture(gl.TEXTURE0);
       artState.poseReady = true;
-    }).catch(e => console.warn('손동작 포즈를 불러오지 못했습니다', e));
+    }).catch(e => { artState.poseFail = true; console.warn('팔 그림을 불러오지 못했습니다', e); });
   // 눈썹 텍스처 (앞머리 없는 그림에서 떼어 낸 눈썹)
   const BWD = window.ART_BROWS, wtex = gl.createTexture();
   gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, wtex);
@@ -1234,6 +1260,10 @@ void main(){
       ET.push(interp(e.xs, e.top, x)); EW.push(interp(e.xs, e.low, x)); EC.push(interp(e.xs, e.closed, x));
     }
     gl.uniform1fv(U('ET'), ET); gl.uniform1fv(U('EW'), EW); gl.uniform1fv(U('EC'), EC);
+    const NE = CFG.eyeNarrow, FN = (window.ART_FACE || {}).names || [], NT = [], NW = [];
+    if (NE) FACE_EYES.forEach((e, n) => { for (let i = 0; i < 9; i++) { const x = lerp(e.xs[0], e.xs[e.xs.length - 1], i / 8); NT.push(interp(e.xs, NE[n].top, x)); NW.push(interp(e.xs, NE[n].low, x)); } });
+    if (NE) { gl.uniform1fv(U('NT'), NT); gl.uniform1fv(U('NW'), NW); }
+    gl.uniform2f(U('NS'), +(!!NE && FN[17] === 'eye_n'), +(FN[18] === 'v_s'));
     gl.uniform4f(U('EX'), FACE_EYES[0].xs[0], FACE_EYES[0].xs[8], FACE_EYES[1].xs[0], FACE_EYES[1].xs[8]);
   }
   // 표정 레이어 텍스처 배열 (없으면 1×1 빈 배열)
@@ -1258,7 +1288,7 @@ void main(){
   // 그물망
   const { W, H, G } = ART;
   const gw = Math.ceil(W / G) + 1, gh = Math.ceil(H / G) + 1, NG = gw * gh;
-  const anchors = [[752, 500], [752, 400], [ART_MOUTH[0], ART_MOUTH[1]], [ART_MOUTH[0], ART_MOUTH[1] - 100], window.ART_POSE ? window.ART_POSE.heartTip : [1245, 615], poseL().heartTip];
+  const anchors = [[752, 500], [752, 400], [ART_MOUTH[0], ART_MOUTH[1]], [ART_MOUTH[0], ART_MOUTH[1] - 100]];
   const N = NG + anchors.length;
   const X = new Float32Array(N), Y = new Float32Array(N);
   for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) { const k = j * gw + i; X[k] = Math.min(i * G, W); Y[k] = Math.min(j * G, H); }
@@ -1271,7 +1301,7 @@ void main(){
   const hm = window.ART_HAIR, hb = Uint8Array.from(atob(hm.b64), ch => ch.charCodeAt(0));
   const hair = (x, y) => { const fx = clamp(x / W * (hm.gw - 1), 0, hm.gw - 1), fy = clamp(y / H * (hm.gh - 1), 0, hm.gh - 1); const i = Math.floor(fx), j = Math.floor(fy), i1 = Math.min(i + 1, hm.gw - 1), j1 = Math.min(j + 1, hm.gh - 1), tx = fx - i, ty = fy - j; const g = (a, b) => hb[b * hm.gw + a] / 255; return lerp(lerp(g(i, j), g(i1, j), tx), lerp(g(i, j1), g(i1, j1), tx), ty); };
   // 꼭짓점별 고정 가중치
-  const wR = new Float32Array(N), wZ = new Float32Array(N), wH = new Float32Array(N), wF = new Float32Array(N), wHair = new Float32Array(N), wJaw = new Float32Array(N), wCL = new Float32Array(N), wCR = new Float32Array(N), wSw = SWING.map(() => new Float32Array(N));
+  const wR = new Float32Array(N), wZ = new Float32Array(N), wH = new Float32Array(N), wF = new Float32Array(N), wHair = new Float32Array(N), wJaw = new Float32Array(N), wCL = new Float32Array(N), wCR = new Float32Array(N), wChest = new Float32Array(N), wSho = new Float32Array(N), wSw = SWING.map(() => new Float32Array(N));
   const eId = new Int8Array(N), eU = new Float32Array(N), eLash = new Float32Array(N), eLow = new Float32Array(N), eW = new Float32Array(N);
   const g2 = (x, y, cx, cy, sx, sy) => Math.exp(-(((x - cx) / sx) ** 2 + ((y - cy) / sy) ** 2) / 2);
   for (let k = 0; k < N; k++) {
@@ -1292,6 +1322,7 @@ void main(){
     wHair[k] = hair(x, y) * (1 - smoothstep(640, 720, y)) * wH[k] * clamp(Math.abs(y - 330) / 300, 0, 1);
     wJaw[k] = y > 636 ? g2(x, y, 757, 690, 70, 45) * smoothstep(636, 652, y) : 0;
     wCL[k] = g2(x, y, 713, 637, 13, 10); wCR[k] = g2(x, y, 798, 636, 13, 10);
+    wChest[k] = g2(x, y, 752, 1220, 260, 190) * (x - 752); wSho[k] = smoothstep(140, 400, Math.abs(x - 752)) * Math.exp(-(((y - 960) / 190) ** 2) / 2);   // 숨쉴 때 가슴 폭·어깨 높이
     SWING.forEach((sw, i) => { wSw[i][k] = boxW(x, y, sw.box[0], sw.box[1], sw.box[2], sw.box[3]); });
     ART_EYES.forEach((e, n) => {
       if (x <= e.xl || x >= e.xr) return;
@@ -1306,41 +1337,19 @@ void main(){
     const w = new Float32Array(N), [x0, y0, x1, y1] = hp.box, [px0, py0] = hp.piv;
     for (let k = 0; k < N; k++) {
       const x = X[k], y = Y[k];
-      if (x < x0 - 12 || x > x1 + 12 || y < y0 - 12 || y > y1 + 12) continue;
-      const inb = smoothstep(x0 - 12, x0 + 6, x) * (1 - smoothstep(x1 - 6, x1 + 12, x)) * smoothstep(y0 - 12, y0 + 6, y) * (1 - smoothstep(y1 - 6, y1 + 12, y));
+      if (x < x0 - 46 || x > x1 + 46 || y < y0 - 46 || y > y1 + 46) continue;
+      // 가장자리를 넓게 풀어 줌: 좁으면 가닥이 흔들릴 때 머리 윤곽이 계단처럼 꺾임
+      const inb = smoothstep(x0 - 46, x0 + 6, x) * (1 - smoothstep(x1 - 6, x1 + 46, x)) * smoothstep(y0 - 46, y0 + 6, y) * (1 - smoothstep(y1 - 6, y1 + 46, y));
       const dist = hp.down ? y - py0 : Math.hypot(x - px0, y - py0);
       w[k] = inb * smoothstep(hp.r[0], hp.r[1], dist) * (hp.mask ? clamp(hair(x, y) * 1.4, 0, 1) : 1);
     }
     return w;
   });
-  // 손 흔들기(포즈 그림): 손목 위쪽 '손 모양'만 회전 (사각형으로 잡으면 뒤의 후드까지 휘어짐)
-  const gridAt = (m, x, y) => { if (!m) return 1; const fx = (x - m.x0) / m.g, fy = (y - m.y0) / m.g; if (fx < 0 || fy < 0 || fx > m.w - 1 || fy > m.h - 1) return 0;
-    const i = Math.floor(fx), j = Math.floor(fy), i1 = Math.min(i + 1, m.w - 1), j1 = Math.min(j + 1, m.h - 1), tx = fx - i, ty = fy - j, b = m.bytes, g = (a, c) => b[c * m.w + a] / 255;
-    return lerp(lerp(g(i, j), g(i1, j), tx), lerp(g(i, j1), g(i1, j1), tx), ty); };
-  const waveW = (WV, out) => { if (!WV) return; const M = WV.mask; if (M && !M.bytes) M.bytes = Uint8Array.from(atob(M.b64), ch => ch.charCodeAt(0));
-    for (let k = 0; k < N; k++) { const x = X[k], y = Y[k];
-      if (x < WV.box[0] - 20 || x > WV.box[2] + 20 || y < WV.box[1] - 20 || y > WV.piv[1] + 10) continue;
-      const shape = M ? gridAt(M, x, y) : smoothstep(WV.box[0] - 10, WV.box[0] + 20, x) * (1 - smoothstep(WV.box[2] - 20, WV.box[2] + 10, x));
-      out[k] = shape * smoothstep(0, 70, WV.piv[1] - y); } };
-  const wWave = new Float32Array(N), wWaveL = new Float32Array(N);
-  // 손동작 팔 영역(ART_POSE.arm): 포즈가 보이는 동안 이곳은 머리 움직임·기울기·머리카락 흔들림을 받지 않음 (손이 얼굴 옆에 있어도 구겨지지 않게)
-  const wArmR = new Float32Array(N), wArmL = new Float32Array(N);
-  for (const [P, out] of [[window.ART_POSE, wArmR], [window.ART_POSE_L, wArmL]]) {
-    const M = P && P.arm; if (!M) continue; if (!M.bytes) M.bytes = Uint8Array.from(atob(M.b64), ch => ch.charCodeAt(0));
-    for (let k = 0; k < N; k++) out[k] = gridAt(M, X[k], Y[k]);
-  }
-  waveW(window.ART_POSE ? window.ART_POSE.wave : null, wWave);
-  waveW(window.ART_POSE_L ? poseL().wave : null, wWaveL);
-  // 손 위치 따라가기: 손·손목은 그대로 이동, 팔뚝은 점점 덜, 소매 아래·어깨는 고정 (왼팔은 좌우 대칭)
-  //  handZone [x0, y0, y1, y2]: x0부터 오른쪽, y0 아래, y1~y2 사이에서 0으로 (그림 오른쪽 팔 기준, 왼팔은 좌우 대칭)
-  const HZ = (window.ART_POSE && window.ART_POSE.handZone) || [1050, 440, 880, 1380];
-  const wHandF = new Float32Array(N), wHandFL = new Float32Array(N);
-  const hz = (x, y) => (x < HZ[0] || y < HZ[1] || y > HZ[3] + 20) ? 0 : smoothstep(HZ[0], HZ[0] + 60, x) * smoothstep(HZ[1], HZ[1] + 40, y) * (1 - smoothstep(HZ[2], HZ[3], y));
-  if (window.ART_POSE_L) for (let k = 0; k < N; k++) wHandFL[k] = hz(MIRX(X[k]), Y[k]);
-  if (window.ART_POSE) for (let k = 0; k < N; k++) wHandF[k] = hz(X[k], Y[k]);
-  // 꼭짓점마다 가장 큰 가닥 하나만 기록 (매 프레임 계산량 절약)
-  const hpPart = new Int8Array(N).fill(-1), hpWt = new Float32Array(N);
-  hpW.forEach((w, hi) => { for (let k = 0; k < N; k++) if (w[k] > hpWt[k]) { hpWt[k] = w[k]; hpPart[k] = hi; } });
+  // 꼭짓점마다 가장 큰 가닥 둘을 기록해 더함 (하나만 쓰면 두 가닥이 만나는 곳에서 끊어짐)
+  const hpPart = new Int8Array(N).fill(-1), hpWt = new Float32Array(N), hpPart2 = new Int8Array(N).fill(-1), hpWt2 = new Float32Array(N);
+  hpW.forEach((w, hi) => { for (let k = 0; k < N; k++) {
+    if (w[k] > hpWt[k]) { hpWt2[k] = hpWt[k]; hpPart2[k] = hpPart[k]; hpWt[k] = w[k]; hpPart[k] = hi; }
+    else if (w[k] > hpWt2[k]) { hpWt2[k] = w[k]; hpPart2[k] = hi; } } });
   const pos = new Float32Array(N * 2), posB = new Float32Array(N * 2);
   // 앞머리 그물망 가중치: 이마 쪽은 얼굴보다 더 크게 움직이고, 눈 높이에서는 얼굴에 붙어 있음 (가닥이 끊기지 않게)
   const wBg = new Float32Array(N);
@@ -1392,17 +1401,128 @@ void main(){
     artState.texReady = true;
   };
   img.src = window.ART_TEX;
-  Object.assign(artState, { gl, prog, vao, pBuf, idxCount: idx.length, vaoB, pBufB, idxBCount: idxB.length, vaoW, idxWCount: idxW.length, hpPart, hpWt, wWave, wHandF, wWaveL, wHandFL, wArmR, wArmL, posB, wBg, uM: gl.getUniformLocation(prog, 'M'), uni, WE: new Float32Array(11), N, NG, X, Y, pos,
-    wR, wZ, wH, wF, wHair, wJaw, wCL, wCR, wSw, eId, eU, eLash, eLow, eW, ready: true });
+  Object.assign(artState, { gl, prog, vao, pBuf, idxCount: idx.length, vaoB, pBufB, idxBCount: idxB.length, vaoW, idxWCount: idxW.length, hpPart, hpWt, hpPart2, hpWt2, arms: initArms(gl, prog), lowLayer, posB, wBg, uM: gl.getUniformLocation(prog, 'M'), uni, WE: new Float32Array(11), N, NG, X, Y, pos,
+    wR, wZ, wH, wF, wHair, wJaw, wCL, wCR, wChest, wSho, wSw, eId, eU, eLash, eLow, eW, ready: true });
   return true;
 }
 
+// =====================================================================
+//  팔 관절
+//  몸통 · 내린 팔 · 든 팔을 따로 그리고, 팔마다 어깨 → 팔꿈치 → 손목 → 손가락 순서로 회전을 이어 줌
+//  손동작이 바뀔 때 그림을 반투명하게 겹치지 않음: 내린 팔이 접혀 들어가고, 든 팔이 팔꿈치를 축으로 펼쳐짐
+// =====================================================================
+if (window.ART_POSE && !window.ART_POSE.joints) { console.warn('손동작 그림이 예전 형식입니다. build_poses.py를 다시 실행하세요'); window.ART_POSE = window.ART_POSE_L = null; } const armSt = {};
+for (const s of ['R', 'L']) armSt[s] = { sgn: s === 'R' ? 1 : -1, cur: null, g: 0, v: 0, lag: 0, lagV: 0, lag2: 0, lag2V: 0, px: null, vel: 0, sh: 0, shV: 0, a: {} };
+const armPose = s => s === 'R' ? window.ART_POSE : window.ART_POSE_L;
+function armStep(F, R, t, dt) {
+  const L = lifeK(), act = manualHand || camHand, side = act && poseL().has && handSide[act] === 'L' ? 'L' : 'R';
+  const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
+  for (const s of ['R', 'L']) {
+    const A = armSt[s], g = A.sgn, want = act && poseMode() && side === s && armPose(s).names.includes(act) ? act : null;
+    if (!A.cur && want) { A.cur = want; A.g = 0; A.v = 0; }
+    // 몸이 움직이면 팔은 조금 늦게 따라옴 (어깨 속도 → 팔꿈치 → 손목 순서로 전달)
+    const px = F.bx + F.bodyRot * 1000;
+    if (A.px === null) A.px = px;
+    A.vel = ease(A.vel, clamp((px - A.px) / Math.max(dt, 0.004), -900, 900), 20, dt); A.px = px;
+    const lagT = clamp(A.vel * 0.00008 + F.bodyRot * 0.35, -0.06, 0.06) * L;
+    const shT = 7 * clamp(A.g, 0, 1) + g * (F.roll * 14 + F.tx * 1.5) * Math.min(L, 1);   // 팔을 들면 그쪽 어깨가 올라가고, 고개를 기울인 쪽 어깨는 살짝 내려감
+    for (let i = 0; i < n; i++) {
+      if (want && A.cur !== want && A.g < 0.62) A.cur = want;   // 다른 손동작으로: 팔을 반쯤 접었을 때 손 모양을 바꿈
+      const goal = !A.cur || !want ? 0 : A.cur === want ? 1 : 0.4;
+      A.v += (150 * (goal - A.g) - (L > 0 ? 18 : 24.5) * A.v) * h; A.g += A.v * h;
+      A.lagV += (70 * (lagT - A.lag) - 9 * A.lagV) * h; A.lag += A.lagV * h;
+      A.lag2V += (110 * (A.lag - A.lag2) - 9 * A.lag2V) * h; A.lag2 += A.lag2V * h;
+      A.shV += (90 * (shT - A.sh) - 13 * A.shV) * h; A.sh += A.shV * h;
+    }
+    if (!want && A.g < 0.015) { A.cur = null; A.g = 0; A.v = 0; }
+    if (A.g < 0) { A.g = 0; A.v = 0; }
+    const f = clamp((A.g - 0.1) / 0.9, 0, 1.08), N = i => noise1(t * (0.35 + 0.07 * i), (s === 'R' ? 40 : 60) + i) * L;
+    const a = A.a;
+    a.f = f; a.fold = smoothstep(0, 0.3, A.g); a.alpha = A.cur && A.g > 0.075 ? 1 : 0;   // 켜고 끔만: 반투명하게 비치는 순간이 없음
+    // 내린 팔: 호흡·흔들림. 바깥쪽 = 부호 반대
+    a.lowS = clamp(N(0) * 0.006 - F.breath * 0.0035 * g * L + A.lag * 0.35, -0.022, 0.022);
+    a.lowE = clamp(N(1) * 0.007 + (A.lag2 * 1.4 - A.lag) * 0.4, -0.018, 0.018);
+    // 든 팔
+    const dx = clamp(R.handDX, -48, 48), dy = clamp(R.handDY, -58, 58), un = 1 - Math.min(f, 1), vel = clamp(A.v, -7, 7);
+    a.dy = dy + N(2) * 3; a.elbow = dx / 560 + N(3) * 0.014 - A.lag * 0.7 + g * un * 0.34;
+    a.wrist = N(4) * 0.035 - A.lag2 * 1.1 + g * vel * 0.035 + dx * 0.0012;
+    a.finger = N(5) * 0.03 - (A.lag2 * 1.6 - A.lag) * 0.6 + g * vel * 0.02;
+    if (A.cur === 'wave') {   // 흔들기: 팔뚝이 먼저 가고 손목·손가락이 차례로 따라감. 폭·박자는 조금씩 다름
+      const q = smoothstep(0.75, 1, A.g), ph = t * 7 + noise1(t * 0.7, 21) * 0.8 * L, am = q * (1 - 0.25 * L * (0.5 + 0.5 * noise1(t * 0.9, 22)));
+      a.elbow += Math.sin(ph) * 0.045 * am; a.wrist += Math.sin(ph - 0.55) * 0.15 * am; a.finger += Math.sin(ph - 1.15) * 0.07 * am;
+    } else if (A.cur === 'fist') a.elbow += Math.sin(t * 5) * 0.012 * f;
+    if (armPose(s)) for (const m of armPose(s).names) poseW[(s === 'L' ? 'L:' : '') + m] = A.cur === m ? smoothstep(0.55, 0.95, A.g) : 0;
+  }
+  F.shR = armSt.R.sh; F.shL = armSt.L.sh;
+}
+const armP = [0, 0];
+function armRot(px, py, a) { const s = Math.sin(a), c = Math.cos(a), dx = armP[0] - px, dy = armP[1] - py; armP[0] = px + dx * c - dy * s; armP[1] = py + dx * s + dy * c; }
+// 팔이 매달린 몸통의 움직임 (호흡, 어깨 높이, 몸 기울기·이동)
+function armBody(F, A, y0, low) {
+  const life = F.life || 0;
+  armP[1] -= F.breath * 6 * (low ? clamp((2000 - y0) / 1300, 0, 1) : 0.75) + (F.breath * 2.5 * life + A.sh) * (low ? 1 - smoothstep(1000, 1700, y0) : 1);
+  const sb = Math.sin(F.bodyRot), cb = Math.cos(F.bodyRot), dx = armP[0] - 752, dy = armP[1] - 2000;
+  armP[0] = 752 + dx * cb - dy * sb + F.bx; armP[1] = 2000 + dx * sb + dy * cb + F.by;
+  if (low && y0 > 1500) armP[1] += Math.max(0, -(dx * sb + F.by)) * smoothstep(1500, 2000, y0);
+}
+function armLowPt(F, s, x, y) {
+  const A = armSt[s], a = A.a, J = armPose(s).joints, S0 = J.shoulder, g = A.sgn, c = a.fold, d = y - S0[1], EL = J.lowElbow || [S0[0] + g * 160, S0[1] + 465], UP = EL[1] - S0[1];
+  const ex = EL[0], ey = EL[1];
+  armP[0] = x; armP[1] = y;
+  if (d > 0) {   // 팔을 들 때: 팔뚝이 앞으로 접혀 짧아짐
+    if (c > 0) armP[0] = lerp(x, S0[0] + g * 130 + (x - S0[0] - g * 130) * 0.45, c * smoothstep(200, UP, d));
+    armRot(ex, ey, a.lowE * smoothstep(-90, 140, d - UP));
+    armRot(S0[0], S0[1], a.lowS * smoothstep(-40, 120, d));
+    if (c > 0) armP[1] = S0[1] + Math.min(armP[1] - S0[1], UP) * lerp(1, 0.82, c) + Math.max(0, armP[1] - ey) * lerp(1, 0.06, c);
+  }
+  armBody(F, A, y, true);
+}
+function armUpPt(F, s, x, y) {
+  const A = armSt[s], a = A.a, P = armPose(s), i = P.names.indexOf(A.cur), E = P.joints.elbow[i], W = P.joints.wrist[i], S0 = P.joints.shoulder;
+  armP[0] = x; armP[1] = y;
+  const up = W[1] - y;
+  if (up > 90) armRot(W[0], W[1] - 150, a.finger * smoothstep(90, 330, up));
+  if (up > -40) armRot(W[0], W[1], a.wrist * smoothstep(-40, 80, up));
+  const f = a.f, k = lerp(0.42, 1, f) - a.dy / (E[1] - W[1]), dy = armP[1] - E[1];
+  armP[1] = E[1] + dy * (dy < 0 ? k : lerp(0.85, 1, f));
+  armP[0] = E[0] + (armP[0] - E[0]) * (1 + 0.05 * (1 - f));
+  armRot(E[0], E[1], a.elbow * smoothstep(-60, 260, E[1] - y));
+  armRot(S0[0], S0[1], (a.lowS || 0) * 0.6);
+  armBody(F, A, y, false);
+}
+function initArms(gl, prog) {
+  if (!window.ART_POSE) return null;
+  const ST = 16, r = window.ART_POSE.rect, nx = Math.ceil((r[2] - r[0]) / ST), ny = Math.ceil((r[3] - r[1]) / ST), N = (nx + 1) * (ny + 1);
+  const uv = new Float32Array(N * 2), idx = [];
+  for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const k = j * (nx + 1) + i; uv[2 * k] = i / nx; uv[2 * k + 1] = j / ny; if (i < nx && j < ny) idx.push(k, k + 1, k + nx + 1, k + 1, k + nx + 2, k + nx + 1); }
+  const uB = gl.createBuffer(), iB = gl.createBuffer(), pl = gl.getAttribLocation(prog, 'p'), ul = gl.getAttribLocation(prog, 'uv');
+  const slots = [0, 1, 2, 3].map(() => {
+    const vao = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, N * 8, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(pl); gl.vertexAttribPointer(pl, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, uB); gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW); gl.enableVertexAttribArray(ul); gl.vertexAttribPointer(ul, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, iB); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
+    return { vao, b };
+  });
+  gl.bindVertexArray(null);
+  return { N, uv, count: idx.length, slots, pos: new Float32Array(N * 2) };
+}
+function drawArm(F, s, low) {
+  const A = artState, gl = A.gl, M = A.arms, st = armSt[s], P = armPose(s); if (!M || !P || !A.poseReady) return;
+  if (low ? !P.low : !st.cur || st.a.alpha < 0.004) return;
+  const r = P.rect, NR = window.ART_POSE.names.length, fn = low ? armLowPt : armUpPt, q = M.slots[(low ? 0 : 2) + (s === 'L' ? 1 : 0)];
+  for (let k = 0; k < M.N; k++) { fn(F, s, r[0] + M.uv[2 * k] * (r[2] - r[0]), r[1] + M.uv[2 * k + 1] * (r[3] - r[1])); M.pos[2 * k] = armP[0]; M.pos[2 * k + 1] = armP[1]; }
+  gl.bindVertexArray(q.vao); gl.bindBuffer(gl.ARRAY_BUFFER, q.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, M.pos);
+  gl.uniform1f(A.uni.pass, 3); gl.uniform4f(A.uni.ARM, low ? A.lowLayer + (s === 'L' ? 1 : 0) : P.names.indexOf(st.cur) + (s === 'L' ? NR : 0), low ? 1 : st.a.alpha, ((P.joints.lowElbow ? P.joints.lowElbow[1] : P.joints.shoulder[1] + 465) - 45 - r[1]) / (r[3] - r[1]), low ? st.a.alpha : 0);
+  gl.drawElements(gl.TRIANGLES, M.count, gl.UNSIGNED_INT, 0);
+}
+
 function deformArt(F) {
-  const A = artState, { wArmR, wArmL, wR, wHandF, wWave, wWaveL, wHandFL, hpPart, hpWt, X, Y, pos, posB, wBg, wZ, wH, wF, wHair, wJaw, wCL, wCR, wSw, eId, eU, eLash, eLow, eW } = A;
+  const A = artState, { wR, hpPart, hpWt, hpPart2, hpWt2, X, Y, pos, posB, wBg, wZ, wH, wF, wHair, wJaw, wCL, wCR, wChest, wSho, wSw, eId, eU, eLash, eLow, eW } = A;
   const [px, py] = ART.PIV;
-  const swS = SWING.map((sw, i) => Math.sin((F.swing && F.swing[i]) || 0)), swC = SWING.map((sw, i) => Math.cos((F.swing && F.swing[i]) || 0));
+  const swA = SWING.map((sw, i) => (F.swing && F.swing[i]) || 0), swB = SWING.map((sw, i) => (F.swingTip ? F.swingTip[i] : swA[i]));
+  const chest = F.breath * 0.007 * (F.life || 0), sho = F.breath * 2.5 * (F.life || 0), hairY = F.hairY || 0;
   const sb = Math.sin(F.bodyRot), cb = Math.cos(F.bodyRot);
-  const hpRot = ART_HAIR_PARTS.map(hp => (F.hairParts ? hp.spring.th * DEG : 0));
+  const hpRot = ART_HAIR_PARTS.map(hp => (F.hairParts ? hp.spring.th * DEG : 0)), hpTip = ART_HAIR_PARTS.map(hp => (F.hairParts ? hp.spring.th2 * DEG : 0));
   for (let k = 0; k < A.N; k++) {
     let x = X[k], y = Y[k];
     // 눈: 속눈썹 선을 내려 깜빡임, 아래 눈꺼풀을 올려 웃는 눈
@@ -1425,44 +1545,39 @@ function deformArt(F) {
     // 입꼬리, 턱
     y += -(wCL[k] + wCR[k]) * F.mouthForm * 6 + wJaw[k] * F.jaw;
     // 머리카락 가닥별 흔들림
-    if (F.wave && wWave[k] > 0) {   // 손 흔들기
-      const pv = window.ART_POSE.wave.piv, a = F.wave * wWave[k], s = Math.sin(a), c = Math.cos(a), dx = x - pv[0], dy = y - pv[1];
-      x = pv[0] + dx * c - dy * s; y = pv[1] + dx * s + dy * c;
-    }
-    if (F.waveL && wWaveL[k] > 0) {   // 왼팔 손 흔들기
-      const pv = poseL().wave.piv, a = F.waveL * wWaveL[k], s = Math.sin(a), c = Math.cos(a), dx = x - pv[0], dy = y - pv[1];
-      x = pv[0] + dx * c - dy * s; y = pv[1] + dx * s + dy * c;
-    }
-    if (F.handDX || F.handDY) { const hw = wHandF[k] * (F.hR ?? 1) + wHandFL[k] * (F.hL || 0); if (hw > 0) { x += F.handDX * hw; y += F.handDY * hw; } }
-    const keep = (F.hR || F.hL) ? clamp(1 - wArmR[k] * (F.hR || 0) - wArmL[k] * (F.hL || 0), 0, 1) : 1;   // 손동작 팔은 머리를 따라가지 않음
     const hi = hpPart[k];
-    if (hi >= 0 && hpRot[hi] !== 0) {
-      const pv = ART_HAIR_PARTS[hi].piv, a = hpRot[hi] * hpWt[k] * keep, s = Math.sin(a), c = Math.cos(a), dx = x - pv[0], dy = y - pv[1];
-      x = pv[0] + dx * c - dy * s; y = pv[1] + dx * s + dy * c;
+    if (hi >= 0) {
+      const x0 = x, y0 = y;
+      for (let q = 0; q < 2; q++) {
+        const i = q ? hpPart2[k] : hi, w = q ? hpWt2[k] : hpWt[k]; if (i < 0 || (hpRot[i] === 0 && hpTip[i] === 0)) continue;
+        const pv = ART_HAIR_PARTS[i].piv, a = lerp(hpRot[i], hpTip[i], w) * w, s = Math.sin(a), c = Math.cos(a), dx = x0 - pv[0], dy = y0 - pv[1];
+        x += pv[0] + dx * c - dy * s - x0; y += pv[1] + dx * s + dy * c - y0;
+      }
     }
     // 고개 돌림: 얼굴 중심일수록 크게 움직여 입체감
-    const h = wH[k] * keep, f = wF[k];
+    const h = wH[k], f = wF[k];
     // 머리 전체가 함께 이동하고(h), 얼굴 중심은 조금 더 움직여 입체감(f)
-    const z = wZ[k] * keep;
-    x += F.tx * (28 * h + 20 * z) + wHair[k] * F.hair * keep;   // 머리 전체가 함께(h) + 얼굴 중심은 조금 더(z)
-    y += -F.ty * (13 * h + 12 * z);
+    const z = wZ[k];
+    x += F.tx * (28 * h + 20 * z) + wHair[k] * F.hair;   // 머리 전체가 함께(h) + 얼굴 중심은 조금 더(z)
+    y += -F.ty * (13 * h + 12 * z) + wHair[k] * hairY;
     // 앞머리(2번째 그리기)는 얼굴보다 앞에 있으므로 더 크게 움직이고 머리카락 흔들림도 더 받음
     const ob = wBg[k];
     let xb = x + ob * (F.tx * 6 + F.hair * 0.8), yb = y - ob * F.ty * 4;
     // 고개 기울이기 (목 기준 회전)
-    const hr = wR[k] * keep;
+    const hr = wR[k];
     if (hr > 0.001) {
       const a = F.roll * hr, s = Math.sin(a), c = Math.cos(a), dx = x - px, dy = y - py;
       x = px + dx * c - dy * s; y = py + dx * s + dy * c;
       const ex = xb - px, ey = yb - py; xb = px + ex * c - ey * s; yb = py + ex * s + ey * c;
     }
     // 후드 끈 / 큐브 장식 (진자)
-    for (let si = 0; si < wSw.length; si++) { const w = wSw[si][k]; if (w > 0) { const [qx, qy] = SWING[si].piv, s = swS[si], c = swC[si], dx = x - qx, dy = y - qy; x = lerp(x, qx + dx * c - dy * s, w); y = lerp(y, qy + dx * s + dy * c, w); } }
+    for (let si = 0; si < wSw.length; si++) { const w = wSw[si][k]; if (w > 0) { const [qx, qy] = SWING[si].piv, a = lerp(swA[si], swB[si], clamp((Y[k] - qy) / (SWING[si].box[3] - qy), 0, 1)), s = Math.sin(a), c = Math.cos(a), dx = x - qx, dy = y - qy; x = lerp(x, qx + dx * c - dy * s, w); y = lerp(y, qy + dx * s + dy * c, w); } }
     // 호흡 + 몸 전체 이동/기울기
-    y -= F.breath * 6 * clamp((2000 - y) / 1300, 0, 1);
+    y -= F.breath * 6 * clamp((2000 - y) / 1300, 0, 1) + wSho[k] * (sho + ((X[k] > 752 ? F.shR : F.shL) || 0)); x += wChest[k] * chest;
     const dx = x - 752, dy = y - 2000;
     pos[2 * k] = 752 + dx * cb - dy * sb + F.bx;
     pos[2 * k + 1] = 2000 + dx * sb + dy * cb + F.by;
+    if (Y[k] > 1500) pos[2 * k + 1] += Math.max(0, -(dx * sb + F.by)) * smoothstep(1500, 2000, Y[k]);   // 몸이 기울거나 올라가도 그림 아래 끝이 들려 배경이 보이지 않게
     if (ob > 0) {
       yb -= F.breath * 6 * clamp((2000 - yb) / 1300, 0, 1);
       const ex = xb - 752, ey = yb - 2000;
@@ -1531,21 +1646,8 @@ function renderArt(R, t, dt) {
     tx, ty, roll: (R.angleZ - bz) * DEG, bodyRot: bz * DEG,
     bx: (R.posX * 140 + R.angleX * 0.9) * 2, by: (R.posY * 60) * 2, breath: R.breath,
     gazeX: clamp(R.eyeBallX, -1, 1), mouthForm: clamp(R.mouthForm - 0.35, -1.4, 0.7), jaw: clamp(R.mouthOpen, 0, 1) * 10,
-    hair: artSprings.hair.th * 1.4, hairParts: true,
-    // 포즈 레이어 가중치(쪽별): 왼팔 그림이 있고 카메라에서 화면 왼쪽 손을 들면 왼팔 포즈
-    ...(() => {
-      const act = manualHand || camHand, useL = !!(act && poseL().has && handSide[act] === 'L'), names = window.ART_POSE ? window.ART_POSE.names : [];
-      let wr = 0, wl = 0;
-      for (const n of names) for (const sd of ['', 'L:']) {
-        const key = sd + n; if (sd && !poseL().has) continue;
-        poseW[key] = ease(poseW[key] || 0, act === n && (sd === 'L:') === useL ? 1 : 0, act === n ? 9 : 12, dt);
-        if (sd) wl = Math.max(wl, poseW[key]); else wr = Math.max(wr, poseW[key]);
-      }
-      if (!poseMode()) wr = wl = 0;
-      const ws = Math.sin(t * 7) * 0.2;
-      return { wave: poseMode() ? (poseW.wave || 0) * ws : 0, waveL: poseMode() ? (poseW['L:wave'] || 0) * -ws : 0,
-        handDX: R.handDX, handDY: R.handDY, hR: wr, hL: wl };   // 포즈가 보이는 만큼만 손 이동
-    })(), swing: SWING.map(sw => sw.spring.th * DEG),
+    hair: artSprings.hair.th * 1.4, hairParts: true, hairY: hairBounce.y, life: lifeK(), swingTip: SWING.map(sw => sw.spring.th2 * DEG),
+    swing: SWING.map(sw => sw.spring.th * DEG),
     eyes: [
       { open: clamp(R.eyeLOpen, 0, 1.3), happy: artEyeHappy[0] * clamp(1 - R.eyeLOpen * 3, 0, 1), squint: clamp(R.squint, 0, 1), tilt },
       { open: clamp(R.eyeROpen, 0, 1.3), happy: artEyeHappy[1] * clamp(1 - R.eyeROpen * 3, 0, 1), squint: clamp(R.squint, 0, 1), tilt },
@@ -1558,7 +1660,8 @@ function renderArt(R, t, dt) {
     const raw = R.raw || R, ew = id => exprW[id] || 0;
     const neutralW = 1 - Math.max(...EXPR.map(e => ew(e.id)));
     // 카메라 표정을 연속으로: 찡그림·눈 가늘게 → 위 눈꺼풀 조금 내림, 눈썹 올림 → 눈 조금 크게 (표정 그림이 켜지면 그 그림에 맡김)
-    const lid = (clamp(raw.squint, 0, 1) * 0.28 + clamp(raw.browAngry, 0, 1) * 0.32 - clamp(raw.browRaise, 0, 1) * 0.5) * neutralW;
+    const lid = (clamp(raw.squint, 0, 1) * 0.28 + clamp(raw.browAngry, 0, 1) * 0.32 - clamp(raw.browRaise, 0, 1) * 0.5
+      + clamp(raw.eyeBallY, -0.6, 1) * 0.15 * Math.min(lifeK(), 1)) * neutralW;   // 아래를 보면 눈꺼풀도 함께 내려오고, 위를 보면 조금 올라감
     const shut = o => clamp((0.92 - o) / 0.82 + lid, -0.5, 1);   // 0 = 뜬 눈, 1 = 감은 눈 (연속)
     const supL = Math.max(ew('laugh'), ew('tease')), supR = Math.max(ew('laugh'), ew('wink'));
     const ED = [0, 0, 0, 0];
@@ -1589,8 +1692,9 @@ function renderArt(R, t, dt) {
     F.mouthForm = clamp(raw.mouthForm - 0.35, -1.2, 0.65) * 1.35 * neutralW; F.jaw = mOpen * 9 * (1 - supM);   // 입꼬리 연속 (그물망)
     if (lay.GZ[2] > 0 || window.ART_FACE.layers.length > 12) F.gazeX = 0;   // 그물망 시선 이동 대신 눈동자 레이어 사용
   }
+  armStep(F, R, t, dt);
   deformArt(F);
-  if (A.texReady) {
+  if (A.texReady && (A.poseReady || A.poseFail || !window.ART_POSE)) {
     const m = $('world').getScreenCTM();
     const kx = 2 * dpr / cw, ky = 2 * dpr / ch, S = ART.SC, X0 = ART.X0;
     gl.viewport(0, 0, cw, ch);
@@ -1606,15 +1710,9 @@ function renderArt(R, t, dt) {
       gl.uniform4fv(u.EB, lay.EB); gl.uniform3fv(u.MB, lay.MB); gl.uniform4fv(u.ED, lay.ED); gl.uniform1fv(u.VW, lay.VW); gl.uniform3fv(u.GZ, lay.GZ); gl.uniform2fv(u.CK, lay.CK);
       gl.uniform4f(u.EL, ...CFG.eyeEllipses[0]); gl.uniform4f(u.ER, ...CFG.eyeEllipses[1]); gl.uniform4f(u.MM, CFG.mouth.cx - 4, CFG.mouth.cy + 12, CFG.mouth.hw * 1.12, 66);
     }
-    // 손동작 포즈: 가중치가 큰 두 개까지 섞음 (전환할 때 하나는 사라지고 하나는 나타남)
-    if (poseMode()) {
-      const PDn = window.ART_POSE.names, NPR = PDn.length, keys = [...PDn, ...(poseL().has ? PDn.map(n => 'L:' + n) : [])];
-      const ws = keys.map((k, i) => [i, poseW[k] || 0]).sort((a, b) => b[1] - a[1]);
-      const pr = window.ART_POSE.rect, pl = poseL().rect;
-      gl.uniform4f(u.PR, pr[0], pr[1], pr[2], pr[3]); gl.uniform4f(u.PRL, pl[0], pl[1], pl[2], pl[3]); gl.uniform1f(u.PNR, NPR);
-      gl.uniform4f(u.PW, ws[0][0], ws[0][1], ws[1][0], ws[1][1]);
-    } else gl.uniform4f(u.PW, 0, 0, 0, 0);
-    const bang = !!(lay && A.bangReady && window.ART_BANGS);
+    drawArm(F, 'R', true); drawArm(F, 'L', true);   // 내린 팔은 몸통 뒤
+    gl.bindVertexArray(A.vao);
+    const bang = !!(lay && A.bangReady && window.ART_BANGS && !window.__noBang);   // __noBang: 테스트용 끄기
     gl.uniform1f(u.bang, bang ? 1 : 0); gl.uniform1f(u.pass, 0);
     if (bang) { const br = window.ART_BANGS.rect; gl.uniform4f(u.BR, br[0], br[1], br[2], br[3]); }
     gl.bindBuffer(gl.ARRAY_BUFFER, A.pBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, A.pos.subarray(0, A.NG * 2));
@@ -1631,9 +1729,11 @@ function renderArt(R, t, dt) {
       const raise = clamp(R.browRaise, -1, 1), ang = clamp(R.browAngry, 0, 1), sad = clamp(R.browSad, 0, 1);
       const dy = -raise * 9 + ang * 3 - sad * 2, th = (ang * 11 - sad * 10) * DEG;
       gl.uniform1f(u.pass, 2); gl.uniform4f(u.BWQ, q[0], q[1], q[2], q[3]); gl.uniform1f(u.BWA, 0.8);
-      gl.uniform4f(u.BWL, cL[0], cL[1], dy, th); gl.uniform4f(u.BWR, cR[0], cR[1], dy, -th);
+      const bl = i => clamp(lay.EB[i], 0, 1) * 2.5 * Math.min(lifeK(), 1);   // 눈을 감으면 그쪽 눈썹도 살짝 내려옴
+      gl.uniform4f(u.BWL, cL[0], cL[1], dy + bl(0), th); gl.uniform4f(u.BWR, cR[0], cR[1], dy + bl(1), -th);
       gl.bindVertexArray(A.vaoW); gl.drawElements(gl.TRIANGLES, A.idxWCount, gl.UNSIGNED_INT, 0); gl.bindVertexArray(A.vao);
     }
+    drawArm(F, 'R', false); drawArm(F, 'L', false); gl.bindVertexArray(null);   // 든 팔은 맨 앞
   }
   // 오버레이: 그물망과 같은 변형을 받은 기준점으로 위치·각도 계산
   const P = i => [A.pos[2 * (A.NG + i)], A.pos[2 * (A.NG + i) + 1]];
@@ -1667,7 +1767,7 @@ function renderArt(R, t, dt) {
   const hwR = poseMode() ? (poseW.heart || 0) : 0, hwL = poseMode() ? (poseW['L:heart'] || 0) : 0, hw = Math.max(hwR, hwL), ah = $('aHearts');
   ah.setAttribute('opacity', hw.toFixed(2));
   if (hw > 0.01) {
-    const [tx4, ty4] = P(hwL > hwR ? 5 : 4); ah.setAttribute('transform', `translate(${f1(tx4)},${f1(ty4)})`);
+    const hs = hwL > hwR ? 'L' : 'R', ht = hs === 'L' ? poseL().heartTip : window.ART_POSE.heartTip; armUpPt(F, hs, ht[0], ht[1]); const [tx4, ty4] = armP; ah.setAttribute('transform', `translate(${f1(tx4)},${f1(ty4)})`);
     [0, 0.5].forEach((ph, i) => { const q = (t * 0.6 + ph) % 1, el = $('aHeart' + i);
       el.setAttribute('transform', `translate(${f1((i ? -14 : 10) + Math.sin(q * 6) * 10)},${f1(-20 - q * 150)}) scale(${(i ? 2.6 + q * 1.2 : 3.6 + q * 1.6).toFixed(2)})`);
       el.setAttribute('opacity', Math.sin(q * Math.PI).toFixed(2)); });
@@ -2136,12 +2236,39 @@ async function startMic() {
     const ms = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: false } });
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const src = ctx.createMediaStreamSource(ms);
-    const an = ctx.createAnalyser(); an.fftSize = 1024; src.connect(an);
-    audio = { ctx, an, ms, buf: new Float32Array(an.fftSize) };
+    const an = ctx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0.6; src.connect(an);
+    audio = { ctx, an, ms, buf: new Float32Array(an.fftSize), spec: new Float32Array(an.frequencyBinCount) };
     if (ctx.state === 'suspended') await ctx.resume();
   } catch (e) { S.mic = false; $('optMic').checked = false; save(); status('마이크를 열 수 없습니다: ' + e.name, 'err'); }
 }
-function stopMic() { if (audio) { audio.ms.getTracks().forEach(t => t.stop()); audio.ctx.close(); audio = null; } micLevel = 0; }
+function stopMic() { if (audio) { audio.ms.getTracks().forEach(t => t.stop()); audio.ctx.close(); audio = null; } micLevel = 0; micV.fill(0); }
+// 마이크 소리로 모음 추정 (카메라가 없을 때): 목소리의 어느 높이가 센지로 나눔
+//  7개 높이 구간의 세기 모양을 모음별 기준(합성 목소리로 학습한 선형 분류)과 비교. 세기의 전체 크기는 빼므로 음량과 무관
+const micV = [0, 0, 0, 0];   // 이·우·에·오
+const V_BAND = [200, 400, 600, 900, 1300, 1800, 2500, 3400];
+const V_W = [   // 아·이·우·에·오 (구간 7개 + 상수)
+  [0.235, -0.114, 1.016, 0.379, 0.438, -1.078, -0.875, -26.32], [1.718, 0.387, -0.511, -0.338, -1.013, -0.33, 0.087, -33.49],
+  [1.621, 0.533, 0.335, 0.261, -0.985, -1.094, -0.67, -51.98], [0.508, 0.615, 0.277, -0.373, -0.647, 0.056, -0.437, -14.64],
+  [1.316, 0.806, 0.74, 0.016, -1.038, -1.099, -0.742, -57.53]];
+function vowelFromSpectrum(db, hz) {   // -1 = 아(또는 모름), 0 = 이, 1 = 우, 2 = 에, 3 = 오
+  const e = [];
+  for (let k = 0; k < 7; k++) {
+    let s = 1e-12; const i1 = Math.min(db.length - 1, Math.floor(V_BAND[k + 1] / hz));
+    for (let i = Math.ceil(V_BAND[k] / hz); i <= i1; i++) s += 10 ** (db[i] / 10);
+    e.push(10 * Math.log10(s));
+  }
+  const top = Math.max(...e); if (!(top > -90)) return -1;
+  for (let k = 0; k < 7; k++) e[k] = Math.max(e[k], top - 45);
+  const avg = e.reduce((a, c) => a + c, 0) / 7;
+  let best = 0, bv = -Infinity;
+  V_W.forEach((w, n) => { let v = w[7]; for (let k = 0; k < 7; k++) v += w[k] * (e[k] - avg); if (v > bv) { bv = v; best = n; } });
+  return best - 1;
+}
+function micVowels(dt, lvl) {
+  let v = -1; const on = lvl > 0.06;
+  if (on) { audio.an.getFloatFrequencyData(audio.spec); v = vowelFromSpectrum(audio.spec, audio.ctx.sampleRate / audio.an.fftSize); }
+  for (let i = 0; i < 4; i++) micV[i] = ease(micV[i], on && i === v ? 0.9 * Math.min(1, lvl * 3) : 0, on ? 16 : 24, dt);
+}
 function micStep(dt) {
   if (!audio) { $('micMeter').style.width = '0%'; return 0; }
   audio.an.getFloatTimeDomainData(audio.buf);
@@ -2149,6 +2276,7 @@ function micStep(dt) {
   const rms = Math.sqrt(s / audio.buf.length);
   const lvl = clamp((rms - 0.012) * 14 * S.micGain, 0, 1);
   micLevel = ease(micLevel, lvl, lvl > micLevel ? 30 : 12, dt);
+  micVowels(dt, lvl);
   $('micMeter').style.width = (micLevel * 100).toFixed(0) + '%';
   return micLevel;
 }
@@ -2156,16 +2284,88 @@ function micStep(dt) {
 // =====================================================================
 //  대기 동작 (추적이 없을 때)
 // =====================================================================
-const idle = { blinkT: 2.5, blinkPhase: -1, gazeT: 0, gx: 0, gy: 0 };
-function idleBlink(dt) {
-  idle.blinkT -= dt;
-  if (idle.blinkT <= 0 && idle.blinkPhase < 0) { idle.blinkPhase = 0; idle.blinkT = 2.5 + Math.random() * 3.5; }
-  if (idle.blinkPhase >= 0) {
-    idle.blinkPhase += dt / 0.16;
-    if (idle.blinkPhase >= 1) { idle.blinkPhase = -1; return 1; }
-    return Math.abs(Math.cos(idle.blinkPhase * Math.PI));
+const idle = { blinkT: 2.5, gazeT: 0, gx: 0, gy: 0, hx: 0, hy: 0, ax: 0, ay: 0, az: 0 };
+// 깜빡임: 빨리 감고(0.07초) 잠깐 머문 뒤 천천히 뜸(0.15초). 가끔 두 번 연달아 깜빡임
+const blink = { ph: -1, slow: 1, again: false };
+function startBlink(slow = 1) { if (blink.ph < 0) { blink.ph = 0; blink.slow = slow; } }
+function blinkStep(dt, auto) {
+  if (auto) {
+    idle.blinkT -= dt;
+    if (idle.blinkT <= 0 && blink.ph < 0) { startBlink(lastActiveExpr === 'sleepy' ? 2.2 : 1); idle.blinkT = blink.again ? 0.34 : 2 + Math.random() * 4; blink.again = !blink.again && Math.random() < 0.15; if (blink.again) idle.blinkT = 0.34; }
   }
-  return 1;
+  if (blink.ph < 0) return 1;
+  blink.ph += dt / blink.slow;
+  const p = blink.ph;
+  if (p < 0.07) return 1 - smoothstep(0, 0.07, p);
+  if (p < 0.1) return 0;
+  if (p < 0.25) return smoothstep(0.1, 0.25, p);
+  blink.ph = -1; return 1;
+}
+
+// =====================================================================
+//  자연스러운 움직임 (패널 슬라이더 S.life: 0 = 끔, 1 = 기본)
+//  추적값·마우스값 위에 작게 더함. 카메라로 추적 중일 때는 내 움직임이 우선이라 더 작게
+// =====================================================================
+const lifeK = () => clamp(+S.life || 0, 0, 1.5);
+// 부드러운 잡음(-1~1): 사인파와 달리 같은 움직임이 반복되지 않음
+function noise1(t, seed) {
+  const i = Math.floor(t), f = t - i, h = n => { const v = Math.sin(n * 127.1 + seed * 311.7) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+  return lerp(h(i), h(i + 1), f * f * (3 - 2 * f));
+}
+// 표정에 따른 몸짓: 고개 각도 [좌우, 위아래(+ 위), 기울기] (도)
+const EXPR_POSE = { smile: [0, 1.5, 2.5], laugh: [0, 4, -2.5], wink: [0, 1, 5], angry: [0, -4, 0], shy: [-4, -4.5, -4], sad: [0, -6, 2], surprise: [0, 4.5, 0], sleepy: [0, -4, 3], tease: [0, 2, -5] };
+const life = { breathP: 0, talk: 0, mood: [0, 0, 0], moodV: [0, 0, 0], hop: 0, hopV: 0, since: 0, sacT: 0, sx: 0, sy: 0, ox: 0, oy: 0 };
+function lifeStep(base, live, active, dt, t) {
+  const L = lifeK(), K = L * (live ? 0.4 : 1), el = t - life.since;
+  // 호흡: 들숨은 짧고 날숨은 길게, 길이는 매번 조금씩 다름. 말하거나 놀라면 빨라지고 졸리면 느려짐
+  const period = (active === 'sleepy' ? 5.2 : active === 'surprise' || active === 'laugh' ? 2.6 : 3.9) * (1 + 0.15 * noise1(t * 0.2, 1)) * (1 - 0.2 * life.talk);
+  life.breathP = (life.breathP + dt / period) % 1;
+  const p = life.breathP;
+  base.breath = L > 0 ? (p < 0.4 ? -Math.cos(Math.PI * p / 0.4) : Math.cos(Math.PI * (p - 0.4) / 0.6)) : Math.sin(t * 2 * Math.PI / 3.6);
+  // 표정 몸짓: 용수철로 살짝 넘쳤다가 자리 잡음 (작은 시간 간격으로 나눠 계산)
+  const goal = EXPR_POSE[active] || [0, 0, 0], n = Math.ceil(dt / 0.01), h = dt / n;
+  for (let q = 0; q < n; q++) {
+    for (let i = 0; i < 3; i++) { life.moodV[i] += (80 * (goal[i] - life.mood[i]) - 10.5 * life.moodV[i]) * h; life.mood[i] += life.moodV[i] * h; }
+    life.hopV += (-170 * life.hop - 15 * life.hopV) * h; life.hop += life.hopV * h;      // 깜짝 뛰기
+  }
+  if (L <= 0) return;
+  // 말할 때: 고개가 작게 움직이고 눈썹이 가끔 올라감
+  life.talk = ease(life.talk, base.mouthOpen > 0.08 ? 1 : 0, base.mouthOpen > 0.08 ? 5 : 1.8, dt);
+  const tk = life.talk;
+  base.angleX += K * (life.mood[0] + noise1(t * 0.35, 11) * 1.6 + tk * noise1(t * 0.9, 14) * 1.8);
+  base.angleY += K * (life.mood[1] + noise1(t * 0.31, 12) * 1.2 + tk * (noise1(t * 1.6, 15) * 2.2 - base.mouthOpen * 1.2));
+  base.angleZ += K * (life.mood[2] + noise1(t * 0.27, 13) * 1.1 + tk * noise1(t * 0.8, 16) * 2);
+  base.posX += K * noise1(t * 0.22, 17) * 0.012;
+  base.posY += K * life.hop;
+  base.browRaise += K * tk * Math.max(0, noise1(t * 0.8, 18)) * 0.3;
+  if (active === 'laugh') base.posY -= K * 0.045 * Math.abs(Math.sin(el * 13)) * (0.3 + 0.7 * Math.exp(-el * 1.2));   // 웃을 때 어깨 들썩임
+  if (active === 'sleepy') { const c = (el % 6) / 6; base.angleY -= K * 7 * (c < 0.82 ? smoothstep(0.1, 0.82, c) : 1 - smoothstep(0.82, 0.9, c)); }   // 꾸벅꾸벅
+  // 눈동자의 아주 작은 움직임 (한곳을 볼 때도 눈은 완전히 멈추지 않음)
+  life.sacT -= dt;
+  if (life.sacT <= 0) { life.sacT = 0.5 + Math.random() * 1.6; life.sx = (Math.random() - 0.5) * 0.22; life.sy = (Math.random() - 0.5) * 0.16; }
+  life.ox = ease(life.ox, life.sx, 45, dt); life.oy = ease(life.oy, life.sy, 45, dt);
+  base.eyeBallX += life.ox * Math.min(L, 1); base.eyeBallY += life.oy * Math.min(L, 1);
+}
+// 카메라가 없을 때의 고개·시선: 눈이 먼저 가고 고개가 뒤따름
+function idleLook(active, dt) {
+  const L = lifeK();
+  idle.gazeT -= dt;
+  if (idle.gazeT < 0) {
+    const big = Math.random() < 0.35;   // 가끔은 고개까지 돌려 둘러보고, 보통은 정면 근처에서 눈만 움직임
+    idle.gazeT = big ? 1.4 + Math.random() * 1.6 : 1.2 + Math.random() * 2.8;
+    const px = idle.gx;
+    idle.gx = (Math.random() - 0.5) * (big ? 1.7 : 0.6); idle.gy = (Math.random() - 0.5) * (big ? 0.8 : 0.35);
+    idle.hx = big ? idle.gx * 13 * L : idle.hx * 0.3; idle.hy = big ? -idle.gy * 9 * L : idle.hy * 0.3;
+    if (!active && Math.abs(idle.gx - px) > 0.6 && Math.random() < 0.5) startBlink();   // 시선을 크게 옮길 때는 깜빡이는 경우가 많음
+  }
+  const r = active ? 9 : 2.6;
+  idle.ax = ease(idle.ax, active ? (mouse.x - 0.5) * 50 : idle.hx, r, dt);
+  idle.ay = ease(idle.ay, active ? -(mouse.y - 0.45) * 40 : idle.hy, r, dt);
+  idle.az = ease(idle.az, active ? -(mouse.x - 0.5) * 10 : idle.hx * 0.25, r * 0.8, dt);
+  T.angleX = idle.ax; T.angleY = idle.ay; T.angleZ = idle.az;
+  // 고개가 따라온 만큼 눈은 가운데로 돌아옴
+  T.eyeBallX = active ? clamp((mouse.x - 0.5) * 2, -1, 1) : clamp(idle.gx - idle.ax / 26, -1, 1);
+  T.eyeBallY = active ? clamp((mouse.y - 0.45) * 2, -1, 1) : clamp(idle.gy + idle.ay / 26, -1, 1);
 }
 
 // =====================================================================
@@ -2187,34 +2387,31 @@ function frame(nowMs) {
   const hold = !live && tracking && calib.done && (now() - faceSeen) < 2.0;   // 잠깐 놓치면(손으로 가림 등) 마지막 자세 유지
   $('trackDot').classList.toggle('live', live);
   $('trackTxt').textContent = live ? '추적 중' : tracking ? (calib.done ? '얼굴을 찾는 중' : '보정 중') : (mouseMode ? '마우스 모드' : '대기');
-  const blinkMul = idleBlink(dt);
+  const blinkMul = blinkStep(dt, !live);
+  if (live || hold) { idle.ax = P.angleX; idle.ay = P.angleY; idle.az = P.angleZ; }   // 얼굴을 놓치면 지금 자세에서 천천히 돌아옴
   if (hold) { T.mouthOpen = 0; }
   else if (!live) {
     // 마우스/대기 모드 (추적 중 오래 놓치면 정면으로 천천히 돌아옴)
     const active = mouseMode && (t - lastMouseMove) < 4;
-    const ax = active ? (mouse.x - 0.5) * 50 : Math.sin(t * 0.5) * 6;
-    const ay = active ? -(mouse.y - 0.45) * 40 : Math.sin(t * 0.37) * 4;
-    T.angleX = ax; T.angleY = ay; T.angleZ = active ? -(mouse.x - 0.5) * 10 : Math.sin(t * 0.43) * 3;
+    idleLook(active, dt);
     T.posX = 0; T.posY = 0; T.eyeLOpen = T.eyeROpen = 1;
-    idle.gazeT -= dt;
-    if (idle.gazeT < 0) { idle.gazeT = 1.5 + Math.random() * 2.5; idle.gx = (Math.random() - 0.5) * 0.8; idle.gy = (Math.random() - 0.5) * 0.4; }
-    T.eyeBallX = active ? clamp((mouse.x - 0.5) * 2, -1, 1) : idle.gx; T.eyeBallY = active ? clamp((mouse.y - 0.45) * 2, -1, 1) : idle.gy;
     T.mouthOpen = 0; T.mouthForm = 0.35; T.browRaise = 0; T.browAngry = 0; T.browSad = 0; T.squint = 0; T.blush = 0.25; T.cheek = 0; T.vI = T.vU = T.vE = T.vO = 0; T.handDX = T.handDY = 0;
     if (!tracking) autoExpr = null;
   }
   // 립싱크: 카메라 입 벌림과 마이크 중 큰 값
   const mic = micStep(dt);
+  if (!live) { T.vI = micV[0]; T.vU = micV[1]; T.vE = micV[2]; T.vO = micV[3]; }   // 카메라가 없으면 목소리로 모음 추정
   const sm = S.smooth;
   const rate = { angleX: 20, angleY: 20, angleZ: 20, posX: 10, posY: 10, eyeLOpen: 35, eyeROpen: 35, eyeBallX: 22, eyeBallY: 22, mouthOpen: 28, mouthForm: 14, browRaise: 16, browAngry: 16, browSad: 16, squint: 16, blush: 6, cheek: 10, vI: 18, vU: 18, vE: 18, vO: 18, handDX: 10, handDY: 10 };
+  if (T.mouthOpen < P.mouthOpen) rate.mouthOpen = 20;   // 입은 빨리 벌어지고 조금 천천히 닫힘
   for (const k in rate) P[k] = ease(P[k], T[k], rate[k] / sm, dt);
   const base = { ...P, mouthOpen: Math.max(P.mouthOpen, mic), eyeLOpen: P.eyeLOpen * blinkMul, eyeROpen: P.eyeROpen * blinkMul };
-  if (live) { base.eyeLOpen = P.eyeLOpen; base.eyeROpen = P.eyeROpen; }
-  base.breath = Math.sin(t * 2 * Math.PI / 3.6);
   // 표정 가중치
   eventStep();
   const active = manualExpr || eventExpr() || autoExpr || 'neutral';
   for (const e of EXPR) exprW[e.id] = ease(exprW[e.id], e.id === active && e.id !== 'neutral' ? 1 : 0, 18, dt);   // 빠르게 바꿔 두 표정이 겹쳐 보이는 시간을 줄임
   if (active !== lastActiveExpr) onExprChange(active);
+  lifeStep(base, live, active, dt, t);
   if (window.rig.force) Object.assign(base, window.rig.force);
   const R = applyExpr(base);
   render(R, t, dt);
@@ -2227,7 +2424,13 @@ function frame(nowMs) {
 let lastActiveExpr = 'neutral';
 const EXPR_TO_MASCOT = { neutral: 'idle', smile: 'happy', laugh: 'happy', wink: 'wink', angry: 'angry', shy: 'happy', sad: 'sad', surprise: 'surprised', sleepy: 'sleepy', tease: 'wink' };
 function onExprChange(active) {
+  const prev = lastActiveExpr;
   lastActiveExpr = active;
+  life.since = performance.now() / 1000;
+  if (lifeK() > 0) {
+    if (!['wink', 'tease', 'surprise', 'laugh'].includes(active) && prev !== 'surprise') startBlink();   // 깜빡이는 사이에 표정이 바뀌어 두 그림이 겹쳐 보이지 않게
+    if (active === 'surprise') life.hopV = -1.6;   // 놀라면 순간 움찔
+  }
   if (S.mascotFollow && now() - M.manualAt > 8) setMascot(EXPR_TO_MASCOT[active] || 'idle');
   refreshButtons();
 }
@@ -2275,7 +2478,7 @@ bindCheck('optMic', 'mic', v => v ? startMic() : stopMic());
 bindCheck('optMascot', 'mascot', v => { if (v) M.enterT = now(); });
 bindCheck('optMascotFollow', 'mascotFollow');
 bindRange('optHeadSens', 'headSens'); bindRange('optExprSens', 'exprSens'); bindRange('optSmooth', 'smooth');
-bindRange('optMicGain', 'micGain'); bindRange('optMascotScale', 'mascotScale');
+bindRange('optLife', 'life'); bindRange('optMicGain', 'micGain'); bindRange('optMascotScale', 'mascotScale');
 bindRange('optCharScale', 'charScale', applyWorld); bindRange('optCharX', 'charX', applyWorld); bindRange('optCharY', 'charY', applyWorld);
 video.classList.toggle('show', S.preview); video.classList.toggle('mirror', S.mirror);
 function applyWorld() {
@@ -2467,7 +2670,7 @@ setInterval(calMeters, 100);
 $('remoteBtn').addEventListener('click', () => window.open('remote.html', CFG.id + '-remote', 'width=560,height=820'));
 
 // 디버그/테스트용 핸들
-window.rig = { streamEvent, P, T, setExpr, setHand, setMascot, mascotPoke, mascotPet, calFeed: f => calStep(f), calScore, force: null, EXPR, HANDS, MSTATES, startCamera, get tracking() { return tracking; }, get calib() { return calib; }, get raw() { return lastRaw; }, get camHand() { return camHand; }, get autoExpr() { return autoExpr; } };
+window.rig = { life, blink, micV, vowelFromSpectrum, startBlink, springs, hairBounce, streamEvent, P, T, setExpr, setHand, setMascot, mascotPoke, mascotPet, calFeed: f => calStep(f), calScore, force: null, EXPR, HANDS, MSTATES, startCamera, get tracking() { return tracking; }, get calib() { return calib; }, get raw() { return lastRaw; }, get camHand() { return camHand; }, get autoExpr() { return autoExpr; } };
 
 if (qs.has('model')) S.model = qs.get('model');
 $('optModel').value = S.model === 'vector' ? 'vector' : 'art';

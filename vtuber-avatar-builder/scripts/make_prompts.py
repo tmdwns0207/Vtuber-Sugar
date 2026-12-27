@@ -1,12 +1,14 @@
 """제미나이에서 만들 그림의 프롬프트·참고 그림 만들기
 
-사용: python make_prompts.py --proj PROJ --stage expressions|bangs|poses|poses_left|vowels|front
+사용: python make_prompts.py --proj PROJ --stage expressions|bangs|torso|poses|poses_left|vowels|inbetween|front
   front       : 캐릭터 시트에서 정면 상반신 기본 그림을 뽑을 때 (참고 그림 = 사용자가 올린 시트)
   expressions : 표정 11장 (말하기·눈감음 포함)
   bangs       : 앞머리 없는 얼굴 1장 (앞머리 분리 + 눈썹 움직임)
+  torso       : 양팔을 뺀 몸통 1장 (손동작에 필요. 팔을 관절로 움직이려고 몸통과 팔을 나눔)
   poses       : 그림 오른쪽 팔 손동작 6장
   poses_left  : 그림 왼쪽 팔 손동작 6장
   vowels      : 모음 입 모양 4장 (이·우·에·오)
+  inbetween   : 거의 감긴 눈·살짝 벌린 입 2장 (선택, 깜빡임·말하기의 중간 모양)
 결과: gemini/<stage>/prompts.md, 각 프롬프트 .txt, 첨부할 reference.png
 """
 import argparse, os, sys, shutil
@@ -106,6 +108,23 @@ def main():
                 'Keep the outer hair silhouette on the top and both sides, the ears, the face, the eyes and irises, the closed-mouth expression, '
                 'the outfit, the pose, the framing, colors and lighting identical. Do not move, zoom or resize anything.' + TAIL)
         write(d, [('nobangs', '앞머리없음', text)], '앞머리 없는 얼굴 1장', common_notes + ['- 이마와 눈썹이 자연스러운 것을 고르세요. 귀 모양은 달라져도 리그가 원래 그림의 귀를 씁니다.'])
+    elif a.stage == 'torso':
+        text = (f'Edit the attached image and keep its exact aspect ratio. It is my VTuber character ({desc}). This is a 2D puppet rig: I need the TORSO LAYER '
+                'with both arms taken off, because the arms are separate moving layers. The result must line up pixel for pixel with the original: head, hair, face, '
+                'neck, collar or hood, accessories and the whole front of the outfit stay identical in position, size, line art and color. '
+                'REMOVE both arms completely: sleeves, everything attached to the sleeves, cuffs and hands. Where each arm was attached, the front of the outfit simply '
+                'ends in a clean outer side edge with the same dark line art, running down from the shoulder to the bottom edge of the picture, like a sleeveless vest. '
+                'Outside that edge is plain white background. No arms, no hands, no sleeve stumps.' + TAIL)
+        write(d, [('torso', '몸통', text)], '팔 없는 몸통 1장', common_notes + ['- 머리·옷 앞면이 원본과 똑같고 양팔만 깨끗이 사라진 것을 고르세요. 옷 옆선이 그림 아래 끝까지 이어져야 합니다.'])
+    elif a.stage == 'inbetween':
+        head = f'Edit the attached image. It is my VTuber character ({desc}). It must line up pixel for pixel with the original. '
+        write(d, [('narrow', '거의감긴눈', head + 'Change ONLY the eyelids. The eyes are about 70 percent CLOSED, the frame just before fully shut in a natural blink: the thick upper lash line has '
+                   'dropped far down and sits just below the middle of the pupil, so that only a narrow slit of the eye remains open above the unchanged lower lash line. The area where the upper part '
+                   'of the eye used to be is smooth clean skin-colored eyelid with one thin soft crease, no leftover dark lines from the open eye. Hair strands in front of the eyes unchanged. '
+                   'The mouth is the original closed line.' + TAIL),
+                  ('small', '작은입', head + 'Change ONLY the mouth: the lips are slightly parted, as when softly starting to speak. A small, soft, rounded opening centered exactly where the closed '
+                   'mouth line is now, about the same width as the current mouth line and about one quarter as tall as it is wide, with gently tapered rounded corners. Thin dark upper lip line, dark muted '
+                   'red inside. Neutral calm expression, not smiling, the chin does not move.' + TAIL)], '중간 단계 그림 2장 (선택)', common_notes)
     elif a.stage in ('poses', 'poses_left'):
         side, other = ('RIGHT', 'left') if a.stage == 'poses' else ('LEFT', 'right')
         head = (f"Edit the attached image. It is my VTuber character ({desc}). Change ONLY the arm on the {side} side of the image "

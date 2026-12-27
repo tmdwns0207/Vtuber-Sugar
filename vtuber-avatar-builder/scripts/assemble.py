@@ -30,10 +30,24 @@ def rig_cfg(cfg):
     return rig
 
 
+def texture_file(proj):
+    """팔 층이 있으면 그 팔을 뺀 몸통 텍스처를 만들어 돌려줌 (tex.webp는 그대로 두므로 어느 단계든 다시 실행 가능)"""
+    W = proj_paths(proj)['work']; j = lambda n: os.path.join(W, n); src = j('tex.webp'); sides = []
+    for s in 'RL':
+        if not os.path.exists(j(f'pose_{s}.json')): continue
+        if 'joints' in json.load(open(j(f'pose_{s}.json'), encoding='utf-8')) and os.path.exists(j(f'arm_{s}.png')): sides.append(s)
+        else: print(f'주의: pose_{s}.json은 예전 형식이라 손동작이 나오지 않습니다. build_poses.py를 --torso와 함께 다시 실행하세요')
+    if not sides or not os.path.exists(j('torso.png')): return src
+    from arms import compose_torso
+    t = cv2.cvtColor(np.array(Image.open(src).convert('RGBA')), cv2.COLOR_RGBA2BGRA); torso = cv2.imread(j('torso.png'), cv2.IMREAD_UNCHANGED)
+    for s in sides: t = compose_torso(t, torso, cv2.imread(j(f'arm_{s}.png'), 0) > 128)
+    Image.fromarray(cv2.cvtColor(t, cv2.COLOR_BGRA2RGBA)).save(j('tex_torso.webp'), quality=92, method=6, exact=True); return j('tex_torso.webp')
+
+
 def data_block(proj, cfg):
     W = proj_paths(proj)['work']; j = lambda n: os.path.join(W, n); out = []
     out.append('window.RIG_CFG=' + json.dumps(rig_cfg(cfg), ensure_ascii=False, separators=(',', ':')) + ';')
-    out.append('window.ART_TEX="' + file_uri(j('tex.webp')) + '";')
+    out.append('window.ART_TEX="' + file_uri(texture_file(proj)) + '";')
     out.append('window.ART_HAIR=' + open(j('hair.json'), encoding='utf-8').read() + ';')
     for var, f in [('ART_FACE', 'face.json'), ('ART_BANGS', 'bangs.json'), ('ART_BROWS', 'brows.json'), ('ART_POSE', 'pose_R.json'), ('ART_POSE_L', 'pose_L.json'), ('SPRITES', 'mascot.json')]:
         if os.path.exists(j(f)): out.append(f'window.{var}=' + open(j(f), encoding='utf-8').read() + ';')
@@ -47,8 +61,9 @@ def features(proj):
         d = json.load(open(os.path.join(W, 'face.json'))); f.append('원화 표정 10종')
         if len(d['layers']) > 12: f.append('눈동자 분리')
         if len(d['layers']) > 16: f.append('모음 입 모양(아·이·우·에·오)')
+        if len(d['layers']) > 18: f.append('깜빡임·말하기 중간 그림')
     if has('bangs.json'): f.append('앞머리 분리·눈썹 움직임')
-    if has('pose_R.json'): f.append('원화 손동작' + (' (양팔)' if has('pose_L.json') else ' (오른팔)'))
+    if has('pose_R.json'): f.append('관절 팔 손동작' + (' (양팔)' if has('pose_L.json') else ' (오른팔)'))
     if has('mascot.json'): f.append('마스코트')
     f += ['원격 조종', '방송 이벤트 반응', '저사양 모드']
     return ', '.join(f)

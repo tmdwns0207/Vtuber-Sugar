@@ -1,6 +1,6 @@
 ---
 name: vtuber-avatar-builder
-description: Turns an uploaded VTuber character sheet or front illustration into a webcam-tracked 2D VTuber avatar that runs in the browser and in OBS (single index.html with face tracking, blinking, lip sync, expressions, hand gestures, hair physics, remote control, stream events, offline build). Works in stages and guides the user through making the extra artwork (expressions, no-bangs face, arm poses, vowel mouths) in Google Gemini with ready-made prompts and reference images. Use this whenever someone uploads a character sheet, avatar sheet, 캐릭터 시트, 아바타 시트 or 일러스트 and wants a VTuber avatar, 버튜버 모델, 버튜버 아바타, webcam avatar, face-tracking avatar or an OBS avatar made from it — even if they say "Live2D-like", "움직이는 아바타", "방송용 캐릭터", or only ask to "make my character move with my camera".
+description: Turns an uploaded VTuber character sheet or front illustration into a webcam-tracked 2D VTuber avatar that runs in the browser and in OBS (single index.html with face tracking, blinking, lip sync, expressions, hand gestures, hair physics, remote control, stream events, offline build). Works in stages and guides the user through making the extra artwork (expressions, no-bangs face, armless torso, arm poses, vowel mouths) in Google Gemini with ready-made prompts and reference images. Use this whenever someone uploads a character sheet, avatar sheet, 캐릭터 시트, 아바타 시트 or 일러스트 and wants a VTuber avatar, 버튜버 모델, 버튜버 아바타, webcam avatar, face-tracking avatar or an OBS avatar made from it — even if they say "Live2D-like", "움직이는 아바타", "방송용 캐릭터", or only ask to "make my character move with my camera".
 ---
 
 # VTuber 아바타 빌더
@@ -65,9 +65,14 @@ $PY scripts/make_prompts.py --proj PROJ --stage front --sheet 시트.png --desc 
 `work/check_bangs.png`: 왼쪽 빨강이 앞머리 전체를 덮어야 하고, 오른쪽(앞머리를 옮긴 모습)에 이중 윤곽이 없어야 한다. 앞머리와 함께 움직이면 안 되는 머리 장식은 `--exclude x0,y0,x1,y1`(리그 좌표)로 뺀다.
 
 ### 4. 손동작·모음 입 모양
-- 손동작: `--stage poses`(그림 오른쪽 팔, 6장) → `build_poses.py --side R`. 양팔을 원하면 `--stage poses_left` → `--side L`(카메라에서 든 손 쪽으로 나옴).
-  - 스크립트가 손 흔들기 손목(`--wave-piv`)·손 범위(`--wave-box`)·손하트 끝(`--heart-tip`)을 자동 추정해 출력한다. **반드시** `grid.py`로 정렬된 손 그림 위치를 보고 확인하고, 40px 이상 틀리면 직접 잰 값으로 다시 실행한다. `work/check_pose_*.png`에서 파란 영역이 바뀐 팔과 원래 팔을 모두 덮는지 본다.
+- 손동작: 팔을 **관절(어깨·팔꿈치·손목)로 움직이는 층**으로 나눈다. 순서대로:
+  1. `--stage torso` → 양팔을 뺀 몸통 1장을 받는다(없으면 손동작을 만들 수 없음).
+  2. `--stage poses`(그림 오른쪽 팔, 6장) → `build_poses.py --side R --images 폴더 --torso 몸통.png`. 양팔을 원하면 `--stage poses_left` → `--side L`(카메라에서 든 손 쪽으로 나옴, `--torso`는 다시 안 줘도 됨).
+  3. `work/check_torso.png`를 **직접 본다**: 왼쪽은 이 팔이 빠진 몸통, 오른쪽은 내린 팔까지 겹친 모습으로 원래 그림과 같아야 한다.
+  4. `work/check_pose_R.png`(L도)를 **직접 본다**: 초록 바탕에 팔만 깨끗이 남아야 한다. 자동 윤곽은 출발점일 뿐이라 옷 조각이 딸려 오거나 팔이 파인 포즈가 흔히 나온다. 그런 포즈는 `grid.py PROJ/work/pose_R_<이름>.png`로 팔 바깥 윤곽을 한 바퀴 읽어 `trace.json`에 적고 `--trace`로 다시 실행한다(선에서 15px 안쪽이면 자동으로 먹선에 붙음. 형식은 `references/measure.md`).
+  5. 같은 그림에서 빨강(팔꿈치)·파랑(손목) 점을 확인하고 40px 넘게 틀리면 `--joints`로 고친다. 손하트 끝은 `--heart-tip`.
 - 모음: `--stage vowels`(이·우·에·오 4장) → `build_vowels.py`.
+- (선택) 중간 그림: `--stage inbetween`(거의 감긴 눈·살짝 벌린 입 2장) → `build_inbetween.py --narrow 거의감긴눈.png --small 작은입.png`. 깜빡임과 말하기가 부드러워진다. 끝난 뒤 `work/narrow_full.png`에서 `rig.eyeNarrow`를 측정한다.
 
 ### 5. 마무리
 - (선택) 마스코트: `make_prompts.py --stage mascot --sheet 마스코트가있는그림` → `build_mascot.py --images 폴더 --name 이름`.
@@ -97,7 +102,10 @@ $PY scripts/grid.py PROJ/work/neutral.png --box 565,430,930,560 --zoom 3 --overl
 | 깜빡일 때 눈이 위로 찌그러짐 | `eyes.top`이 실제보다 위 / `closed`가 틀림 → 재측정 |
 | 입이 엉뚱한 곳에서 열림·입 선 양끝이 남음 | `mouth.cy`·`hw` 재측정 |
 | 앞머리가 비쳐 보이거나 이마가 두 겹 | 앞머리 없는 그림의 이마 색이 너무 다름 → 다시 만들기. 머리 장식이 이중이면 `--exclude` |
-| 손동작 때 원래 팔이 조금 남음 | `check_pose`의 파란 영역 확인. 반대쪽 팔이 바뀐 그림이면 다시 만들기 |
+| 든 팔에 옷 조각이 붙어 나오거나 팔 가장자리가 파임 | 그 포즈만 `--trace`로 윤곽 지정 |
+| 팔이 엉뚱한 곳에서 접히거나 손이 이상하게 꺾임 | `--joints`로 어깨·팔꿈치·손목 지정 |
+| 손을 들 때 몸통 옆에 원래 팔이 남음 | `check_torso.png` 왼쪽 확인. 몸통 그림에 팔이 남았으면 다시 만들기 |
+| "예전 형식" 안내가 나오고 손동작이 없음 | 이전 버전으로 만든 프로젝트 → 몸통 그림을 받아 `build_poses.py`를 다시 실행 |
 | 초록 배경에 흰 테두리·점 | 애니 분할 모델이 없음(setup.sh 확인) |
 | 고개를 크게 돌리면 얼굴이 잘림 | `check.py`의 `fold` 값이 0.25 아래 → 눈 위치 정규화(`--eyes`)가 틀렸는지 확인 |
 
