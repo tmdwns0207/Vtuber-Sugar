@@ -33,23 +33,25 @@ def mesh(name,V,F,m,uv=None,smooth=True,ol=0,olm=None,vg=None):
     o=bpy.data.objects.new(name,me); sc.collection.objects.link(o)
     if ol: me.materials.append(olm); q=o.modifiers.new('outline','SOLIDIFY'); q.thickness=ol*U; q.offset=1; q.use_flip_normals=True; q.material_offset=1; q.use_rim=False
     return o
-SKIN=mat('skin','face.png',shade=(.97,.86,.87),th=.22,soft=.10); INK=mat('ink',None,(.16,.06,.09),flat=True); LASH=mat('lash','ink.png',flat=True); NECK=mat('neckm','neckg.png',shade=(.97,.86,.87),th=.22,soft=.1); HAIR=mat('hair','hair.png',shade=(.88,.85,.91),th=.34,soft=.07); CAP=mat('cap',None,(.83,.79,.87),flat=True)
-OL=out_mat('outline',(.20,.14,.21)); OLS=out_mat('outline_skin',(.30,.12,.17)); WHITE=mat('eyewhite','white.png',flat=True); IRIS=mat('iris','iris.png',flat=True); MOUTH=mat('mouth',None,(.45,.10,.16),flat=True); TEETH=mat('teeth',None,(1,.98,.97),flat=True); TONG=mat('tongue',None,(.90,.47,.49),flat=True); BROW=mat('brow',None,(.80,.72,.78),flat=True); CREASE=mat('crease',None,(.62,.33,.37),flat=True)
+SKIN=mat('skin','face.png',shade=(.97,.86,.87),th=.22,soft=.10); INK=mat('ink',None,(.16,.06,.09),flat=True); LASH=mat('lash','ink.png',flat=True); WING=mat('wing',None,(.16,.06,.09),flat=True); NECK=mat('neckm','neckg.png',shade=(.97,.86,.87),th=.22,soft=.1); HAIR=mat('hair','hair.png',shade=(.88,.85,.91),th=.34,soft=.07); CAP=mat('cap',None,(.83,.79,.87),flat=True)
+OL=out_mat('outline',(.20,.14,.21)); OLS=out_mat('outline_skin',(.30,.12,.17)); WHITE=mat('eyewhite','white.png',flat=True); IRIS=mat('iris','iris.png',flat=True); MOUTH=mat('mouth',None,(.45,.10,.16),flat=True); TEETH=mat('teeth',None,(1,.98,.97),flat=True); TONG=mat('tongue',None,(.90,.47,.49),flat=True); TONG2=mat('tongue2',None,(.93,.50,.52),shade=(.90,.72,.76)); TGL=mat('tonguel',None,(.74,.27,.33),flat=True); BROW=mat('brow',None,(.80,.72,.78),flat=True); CREASE=mat('crease',None,(.62,.33,.37),flat=True)
 # ------------------------------------------------ 머리 표면 (px 단위: x 오른쪽, z 위(턱=0), y 뒤(+))
 CT=np.array([110.1,116.5,123.3,130.3,136.5,142.9,148.9,154.5,159.8,164.6,168.2,170.8,172.7,175.0,177.3,179.3,180.6,181.4,182.2,183.3,184.2,184.2,183.1,181.5,180.1,178.9,177.8,177.3,177.1,177.0,176.5,175.5,174.5,173.2,171.8,170.5,168.7,166.8,165.0,162.3,159.7,157.0,153.3,149.7,146.0,141.0,136.0,129.5,122.5,114.5,106.0,97.0,87.5,77.5,67.5,57.0,46.0,31.0,8.0])
 CZ=452-8*np.arange(len(CT))
 Zf=np.arange(452,-12.5,-1.); Tf=np.interp(Zf,CZ[::-1],CT[::-1]); q_=np.interp(Zf,[-12,-11,-9,-6,-2,3,10,18,28],[7,16,25,33,41,49,58,67,77.5]); Tf=np.where(Zf<28,q_,Tf); k_=np.exp(-np.linspace(-2,2,15)**2); k_/=k_.sum(); Tf=np.where((Zf>14)&(Zf<200),np.convolve(np.pad(Tf,7,mode='edge'),k_,'valid'),Tf)   # 부드러운 턱선
 def Wd(z):
     z=np.asarray(z,float); lo=np.interp(z,Zf[::-1],Tf[::-1]); up=198*np.sqrt(np.clip(1-((np.maximum(z,330)-330)/262)**2,1e-6,1)); return lerp(lo,up,ss(215,320,z))
-PZ=[-12,0,14,40,60,84,118,150,190,215,250,300,360,430,500,550,580,592]; PF=[140,158,170,174,176,179,182,184,180,181,187,191,190,176,138,92,45,0]
+PZ=[-12,0,14,40,60,84,118,150,190,215,250,300,360,430,500,550,580,592]; PF=[136,153,164,168,171,175,179,182,178,178,186,192,190,176,138,92,45,0]
 BZ=[-12,0,30,60,100,150,200,330]; BB=[-116,-96,-34,22,72,126,172,222]
 YC=[(-12,124),(0,122),(60,75),(110,25),(160,0)]
 def Fr(z): return np.interp(z,PZ,PF)
 def Bk(z): z=np.asarray(z,float); return np.where(z<330,np.interp(z,BZ,BB),222*np.sqrt(np.clip(1-((np.maximum(z,330)-330)/262)**2,0,1)))
 def surf(ph,z,off=0):
     ph=np.asarray(ph,float); z=np.asarray(z,float); c=np.cos(ph); s=np.sin(ph); w=Wd(z); yc=np.interp(z,[a for a,_ in YC],[b for _,b in YC]); x=(w+off)*s
-    f=np.sign(c)*np.abs(c)**.8; y=np.where(c>0,-yc-(Fr(z)-yc+off)*f,-yc-(Bk(z)+yc+off)*c)
-    y=y-(19*np.exp(-((x+0)/13)**2-((z-138)/16)**2)+9*np.exp(-(x/10)**2-((z-170)/28)**2)+4*np.exp(-(x/30)**2-((z-72)/18)**2))*(c>0)
+    f=np.sign(c)*np.abs(c)**lerp(1.12,.8,ss(235,330,z)); y=np.where(c>0,-yc-(Fr(z)-yc+off)*f,-yc-(Bk(z)+yc+off)*c)
+    G=lambda cx,cz,rx,rz:np.exp(-((np.abs(x)-cx)/rx)**2-((z-cz)/rz)**2)
+    # 얼굴 굴곡(앞으로 나온 정도): 콧등·코끝, 윗입술·아랫입술, 입술 밑 오목, 턱끝, 볼, 눈두덩 오목, 눈썹뼈
+    y=y-(24*G(0,137,12,np.where(z>137,20,10))+13*G(0,172,10,30)+6.5*G(0,88,24,8)+5.5*G(0,67,20,7)-4*G(0,46,24,10)+9*G(0,12,30,18)+8*G(92,128,42,34)-9*G(92,216,44,26)+5*G(80,268,60,18))*(c>0)
     z=z+np.maximum(112-z,0)*.50*ss(0,150,y+yc)*(c<0)
     z=np.where(z<172,172-(172-z)*.86,z)   # 아래 얼굴을 짧게
     return np.stack(np.broadcast_arrays(x,y,z),-1)
@@ -63,14 +65,19 @@ def cr(P,n):   # Catmull-Rom
     return .5*(2*b+(c-a)*u+(2*a-5*b+4*c-d)*u**2+(3*b-a-3*c+d)*u**3)
 NE=25
 for e_ in E: e_['lid']=[v+4.5*math.sin(math.pi*(j+.5)/9) for j,v in enumerate(e_['lid'])]; e_['low']=[v-1.5*math.sin(math.pi*j/8) for j,v in enumerate(e_['low'])]
-def eye(e,o,happy=0,tilt=0):
+def eye(e,o,happy=0,tilt=0,sqz=0):
     k=np.arange(9); bump=np.sin(np.pi*k/8); shut=np.array(e['shut'])-happy*(37*bump**.8-9)+(1-happy)*bump*1.5; w=o
-    low=lerp(shut+.5,np.array(e['low']),ss(0,.35,w)); inn=k/8 if e['out']<0 else 1-k/8; lid=np.minimum(lerp(shut,np.array(e['lid'])+tilt*13*(inn-.45),w),low-.3*bump); th=(np.array(e['lid'])-e['top'])*lerp(.55,1,w); top=lid-th-(1-w)*1.2*bump
+    low=lerp(shut+.5,np.array(e['low'])-sqz*11*bump,ss(0,.35,w)); inn=k/8 if e['out']<0 else 1-k/8; lid=np.minimum(lerp(shut,np.array(e['lid'])+tilt*13*(inn-.45),w),low-.3*bump); th=(np.array(e['lid'])-e['top'])*lerp(.55,1,w); top=lid-th-(1-w)*1.2*bump
     return [cr(cv(e['xs'],a),NE) for a in(lid,low,top)]
-def mouth(W=40,lift=3,top=0,hgt=.8,sq=.6,cz=77):
-    n=17; u=np.linspace(-1,1,n); x=.8+W*u; a=np.abs(u); up=cz+lift*a**1.7-top*(1-a**2); lo=up*(a**4)+(1-a**4)*(cz-hgt+lift*.2*a) ; bl=(1-a**(2+2*sq))**(1/1.25); lo=up-(up-(cz-hgt))*bl; lo=np.minimum(lo,up-.35*(1-a**6)); return np.stack([x,up],-1),np.stack([x,lo],-1)
-POSE=dict(neutral={},blink_L=dict(o=(1,0)),blink_R=dict(o=(0,1)),happy=dict(o=(0,0),h=1,m=dict(W=38,lift=13,top=0,hgt=35,sq=.12,cz=86),jaw=5,brow=9,fang=.45),aa=dict(m=dict(W=37,lift=2,hgt=38),jaw=9),ih=dict(m=dict(W=44,lift=3,hgt=13,sq=1),jaw=3),ou=dict(m=dict(W=17,lift=0,top=-5,hgt=14),jaw=3),ee=dict(m=dict(W=43,lift=4,hgt=20,sq=1),jaw=5),surprised=dict(o=(1.14,1.14),m=dict(W=16,lift=0,top=-5,hgt=22),brow=14,jaw=5),angry=dict(o=(.86,.86),tilt=1,m=dict(W=34,lift=-7,hgt=1),brow=-9),sad=dict(o=(.8,.8),tilt=-1,m=dict(W=30,lift=-8,hgt=1),brow=4),relaxed=dict(o=(0,0),h=.75,m=dict(W=46,lift=8),brow=4),lookLeft=dict(look=(12,0)),lookRight=dict(look=(-12,0)),lookUp=dict(look=(0,8)),lookDown=dict(look=(0,-8)),oh=dict(m=dict(W=24,lift=0,top=-6,hgt=30),jaw=8))
-def curves(p): h=p.get('h',0); o=p.get('o',(1,1)); return [eye(E[i],o[i],h if o[i]<.5 else 0,p.get('tilt',0)) for i in(0,1)],mouth(**p.get('m',{}))
+def mouth(W=40,lift=3,top=0,hgt=.8,sq=.6,cz=77,wav=0,tl=0,cx=0,tt=0,fang=1):
+    n=17; u=np.linspace(-1,1,n); x=.8+W*u; a=np.abs(u); up=cz+lift*a**1.7-top*(1-a**2)+wav*np.sin(u*3*np.pi)*(1-a**6); lo=up*(a**4)+(1-a**4)*(cz-hgt+lift*.2*a) ; bl=(1-a**(2+2*sq))**(1/1.25); lo=up-(up-(cz-hgt))*bl; lo=np.minimum(lo,up-.35*(1-a**6)); return np.stack([x+cx,up+tl*u],-1),np.stack([x+cx,lo+tl*u],-1)
+POSE=dict(neutral={},blink_L=dict(o=(1,0)),blink_R=dict(o=(0,1)),happy=dict(o=(0,0),h=1,m=dict(W=38,lift=13,top=0,hgt=35,sq=.12,cz=86),jaw=5,brow=9,fang=.45),aa=dict(m=dict(W=37,lift=2,hgt=38),jaw=9),ih=dict(m=dict(W=44,lift=3,hgt=13,sq=1),jaw=3),ou=dict(m=dict(W=17,lift=0,top=-5,hgt=14),jaw=3),ee=dict(m=dict(W=43,lift=4,hgt=20,sq=1),jaw=5),surprised=dict(o=(1.14,1.14),m=dict(W=16,lift=0,top=-5,hgt=22),brow=14,jaw=5),angry=dict(o=(.88,.88),tilt=1.8,sqz=.6,bt=1.7,bw=1.9,m=dict(W=37,lift=-9,hgt=12,sq=1.6,cz=84,tt=1,fang=(0,.55)),brow=-17),sad=dict(o=(.8,.8),tilt=-1,m=dict(W=30,lift=-8,hgt=1),brow=4),relaxed=dict(o=(0,0),h=.75,m=dict(W=46,lift=8),brow=4),lookLeft=dict(look=(12,0)),lookRight=dict(look=(-12,0)),lookUp=dict(look=(0,8)),lookDown=dict(look=(0,-8)),oh=dict(m=dict(W=24,lift=0,top=-6,hgt=30),jaw=8),
+    # 조작 패널용 세부 표정 (VRM custom 표정)
+    joyLeft=dict(o=(1,0),h=1),joyRight=dict(o=(0,1),h=1),eyeWide=dict(o=(1.2,1.2)),eyeSquint=dict(sqz=1),lidAngry=dict(tilt=1.9,bt=0,sqz=.7,o=(.94,.94)),lidSad=dict(tilt=-1,bt=0,o=(.95,.95)),pupilSmall=dict(pu=.55),
+    browUp=dict(brow=14),browAngry=dict(bt=1.7,bw=1.9,brow=-17),browSad=dict(bt=-1.3,bw=1.3,brow=3),mouthSmile=dict(m=dict(W=45,lift=11)),mouthFrown=dict(m=dict(W=33,lift=-8,hgt=1)),mouthWavy=dict(m=dict(W=34,lift=0,wav=4.5)),
+    mouthLaugh=dict(m=dict(W=38,lift=13,top=0,hgt=35,sq=.12,cz=86),jaw=5,fang=.45),tongueOut=dict(to=1),
+    mouthGrin=dict(m=dict(W=41,lift=11,top=0,hgt=29,sq=.15,cz=85,tl=4.5,cx=3,fang=(0,.8)),jaw=4),mouthSnarl=dict(m=dict(W=37,lift=-9,hgt=12,sq=1.6,cz=84,tt=1,fang=(0,.55)),jaw=1),mouthSad=dict(m=dict(W=35,lift=-8,hgt=1,cz=80,wav=2)),mouthTease=dict(m=dict(W=43,lift=13,hgt=17,sq=.3,cz=85,fang=(0,.7)),jaw=3),cheekPuff=dict(puff=1,m=dict(W=30,lift=1)))
+def curves(p): h=p.get('h',0); o=p.get('o',(1,1)); return [eye(E[i],o[i],h if o[i]<.5 else 0,p.get('tilt',0),p.get('sqz',0)) for i in(0,1)],mouth(**p.get('m',{}))
 def strip(A,B,off): n=len(A); V=np.vstack([front(A[:,0],A[:,1],off),front(B[:,0],B[:,1],off)]); return V,[(i,i+1,n+i+1,n+i) for i in range(n-1)]
 def wide(P,W):
     P=np.asarray(P,float); d=np.gradient(P,axis=0); d/=np.linalg.norm(d,axis=1)[:,None]+1e-9; q=np.stack([-d[:,1],d[:,0]],-1)*np.asarray(W)[:,None]/2; return P+q,P-q
@@ -102,7 +109,7 @@ def facepts(p):
         if i==2:   # 윗입술 위 피부는 윗입술만, 아랫입술 아래 피부는 아랫입술만 따라감
             mid=(base[1][0][:,1]+base[1][1][:,1])/2; bl=X[:,1]<np.interp(X[:,0],base[1][0][:,0],mid); up_=np.arange(len(a))<17; lo_=~up_; lo_[[0,16]]=True; w=np.where(bl[:,None],w*lo_,w*up_)
         D+=((w[...,None]*mv[None]).sum(1)/w.sum(1)[:,None])*((1-ss(0,R,dm))*fr)[:,None]
-    x=fx+D[:,0]; z=fz+D[:,1]; y=surf(np.radians(P2[:,0]/KS),fz); V=y.copy(); m=(np.abs(D).sum(1)>1e-6); V[m]=front(x[m],z[m]); j=p.get('jaw',0); V[:,2]-=j*(1-ss(20,95,fz))*(ss(60,-60,V[:,1])); return V
+    x=fx+D[:,0]; z=fz+D[:,1]; y=surf(np.radians(P2[:,0]/KS),fz); V=y.copy(); m=(np.abs(D).sum(1)>1e-6); V[m]=front(x[m],z[m]); j=p.get('jaw',0); V[:,2]-=j*(1-ss(20,95,fz))*(ss(60,-60,V[:,1])); g_=p.get('puff',0)*np.exp(-((np.abs(V[:,0])-98)/44)**2-((V[:,2]-82)/34)**2)*(V[:,1]<20); V[:,0]+=np.sign(V[:,0])*23*g_; V[:,1]-=13*g_; return V
 OBJ=[]   # (이름, 자세→정점)
 def keyed(name,fn,F,m,uv=None,ol=0,olm=None,smooth=True):
     o=mesh(name,fn({}),F,m,uv,smooth,ol,olm); o.shape_key_add(name='Basis'); b=fn({})
@@ -114,7 +121,9 @@ def keyed(name,fn,F,m,uv=None,ol=0,olm=None,smooth=True):
     return o
 face=keyed('face',facepts,F,SKIN,np.stack([(P2[:,0]/KS+95)/190,(fz+20)/500],-1),ol=3.2,olm=OLS)
 def egg(o):
-    me=o.data; c=np.empty(len(me.vertices)*3); me.vertices.foreach_get('co',c); c=c.reshape(-1,3)/U; n=np.stack([c[:,0]/200**2*200,(c[:,1]-20)/200,(c[:,2]-250)/420],-1); n/=np.linalg.norm(n,axis=1)[:,None]; me.normals_split_custom_set_from_vertices([tuple(v) for v in n])
+    me=o.data; c=np.empty(len(me.vertices)*3); me.vertices.foreach_get('co',c); c=c.reshape(-1,3)/U; n=np.stack([c[:,0]/200**2*200,(c[:,1]-20)/200,(c[:,2]-250)/420],-1); n/=np.linalg.norm(n,axis=1)[:,None]; 
+    a_,z_=np.radians(P2[:,0]/KS),fz; v=np.cross(surf(a_+.02,z_)-surf(a_-.02,z_),surf(a_,z_+3)-surf(a_,z_-3)); v/=np.linalg.norm(v,axis=1)[:,None]+1e-9; k=(.42*(1-ss(230,300,fz))*ss(22,62,fz)*(1-ss(62,84,np.degrees(np.abs(a_)))))[:,None]; n=n*(1-k)+v*k; n/=np.linalg.norm(n,axis=1)[:,None]   # 코·입·볼 굴곡도 음영에 조금 반영
+    me.normals_split_custom_set_from_vertices([tuple(v) for v in n])
 egg(face)
 # 눈: 흰자, 눈동자, 속눈썹, 쌍꺼풀, 아래선
 for i,e in enumerate(E):
@@ -125,7 +134,7 @@ for i,e in enumerate(E):
     def irisf(p,c0=c0,rx=rx,ry=ry):
         l=p.get('look',(0,0)); c=c0+l; V=[front(c[0],c[1],-3.5)]
         for q in(.35,.7,1):
-            for a in np.linspace(0,2*np.pi,36,endpoint=False): V.append(front(c[0]+rx*q*np.cos(a),c[1]+ry*q*np.sin(a),-3.5-3*(1-q)))
+            for a in np.linspace(0,2*np.pi,36,endpoint=False): V.append(front(c[0]+rx*p.get('pu',1)*q*np.cos(a),c[1]+ry*p.get('pu',1)*q*np.sin(a),-3.5-3*(1-q)))
         return np.array(V)
     F2=[(0,1+a,1+(a+1)%36) for a in range(36)]+[(1+36*q+a,1+36*(q+1)+a,1+36*(q+1)+(a+1)%36,1+36*q+(a+1)%36) for q in(0,1) for a in range(36)]; keyed('iris_'+nm,irisf,F2,IRIS,uv)
     def lash(p,i=i):
@@ -134,7 +143,7 @@ for i,e in enumerate(E):
     W=cv([a for a,_ in e['wing']],[b for _,b in e['wing']]); ei=0 if e['out']<0 else NE-1
     def wing(p,i=i,W=W,ei=ei):
         a=base[0][i][0][ei]; b=curves(p)[0][i][0][ei]; k=1 if abs(b-a).max()<1e-6 else .55; c=W[0:1]*0+a; Q=b+(W-a)*[1,k]; return front(np.append(Q[:,0],Q[:,0].mean()),np.append(Q[:,1],Q[:,1].mean()),2.0)
-    keyed('wing_'+nm,wing,[(j,(j+1)%8,8) for j in range(8)],INK)
+    keyed('wing_'+nm,wing,[(j,(j+1)%8,8) for j in range(8)],WING)
     def lowl(p,i=i,out=e['out']):
         w=curves(p)[0][i][1]; u=np.linspace(0,1,NE); u=u if out>0 else 1-u; a,b=wide(w,.4+1.6*ss(.35,.8,u)*(1-ss(.93,1,u))); return strip(a,b,1.2)[0]
     keyed('low_'+nm,lowl,strip(L[:NE],L[:NE],0)[1],CREASE)
@@ -142,8 +151,13 @@ for i,e in enumerate(E):
     def crease(p,i=i,C=C): d=(curves(p)[0][i][2][NE//2]-base[0][i][2][NE//2])*.35; a,b=wide(C+d,1.5*np.sin(np.linspace(.1,3.04,21))); return strip(a,b,1.2)[0]
     keyed('crease_'+nm,crease,strip(C,C,0)[1],CREASE)
     s=e['out']; Bc=cr(np.array([[s*48,281],[s*78,291],[s*112,294],[s*146,284],[s*166,272]],float),21)
-    def brow(p,Bc=Bc): t=p.get('tilt',0); a,b=wide(Bc+np.stack([Bc[:,0]*0,p.get('brow',0)+t*14*((np.abs(Bc[:,0])-105)/60)],-1),5*np.sin(np.linspace(.3,3.0,21))**.8); return strip(a,b,2.5)[0]
+    def brow(p,Bc=Bc): t=p.get('bt',p.get('tilt',0)); a,b=wide(Bc+np.stack([Bc[:,0]*0,p.get('brow',0)+t*14*((np.abs(Bc[:,0])-105)/60)],-1),5*p.get('bw',1)*np.sin(np.linspace(.3,3.0,21))**.8); return strip(a,b,2.5)[0]
     keyed('brow_'+nm,brow,strip(Bc,Bc,0)[1],BROW)
+def frown(p):   # 미간 주름: 화날 때만
+    k=max(0,p.get('bt',p.get('tilt',0)))/1.7; R=[]
+    for s in(-1,1): C=cr([[s*13,272],[s*15,262],[s*21,252]],7); a,b=wide(C,3.4*k*np.sin(np.linspace(.2,2.9,7))+.01); R.append(strip(a,b,lerp(-14,2.5,min(1,k)))[0])
+    return np.vstack(R)
+keyed('brow_F',frown,[(o+i,o+i+1,o+8+i,o+7+i) for o in(0,14) for i in range(6)],BROW)
 # 입
 def lipline(p): u,l=curves(p)[1]; e=np.abs(np.linspace(-1,1,17)); a,b=wide(u,(1.1+2.3*ss(.4,.88,e))*np.where(e>.99,.3,1)); return strip(a,b,1.6)[0]
 q17=np.zeros((17,2)); keyed('lipline',lipline,strip(q17,q17,0)[1],INK)
@@ -156,13 +170,36 @@ def bag(p):
     R.append(R[-1].mean(0)[None]); return np.vstack(R)
 keyed('mouth_in',bag,[(r*NL+i,r*NL+(i+1)%NL,(r+1)*NL+(i+1)%NL,(r+1)*NL+i) for r in(0,1) for i in range(NL)]+[(2*NL+i,2*NL+(i+1)%NL,3*NL) for i in range(NL)],MOUTH)
 def teeth(p):
-    u,l=curves(p)[1]; h=p.get('m',{}).get('hgt',0); A=cr(u*[.93,1]+[0,1],33); t=min(8,h*.28); B=A-[0,1]*np.array([t])[:,None]; k=np.linspace(-1,1,33)
-    for c in(-.5,.5): B[:,1]-=t*.95*p.get('fang',1)*np.clip(1-np.abs(k-c)/.11,0,1)
+    u,l=curves(p)[1]; h=p.get('m',{}).get('hgt',0); A=cr(u*[.93,1]+[0,1],33); q_=p.get('m',{}); t=min(8,h*.28)*(1-q_.get('tt',0))+q_.get('tt',0)*h*.8; fg=q_.get('fang',p.get('fang',1)); fg=fg if isinstance(fg,tuple) else (fg,fg); B=A-[0,1]*np.array([t])[:,None]; k=np.linspace(-1,1,33)
+    if q_.get('tt',0): B=lerp(A,cr(l*[.93,1],33),.86*np.sqrt(np.clip(1-np.abs(k)**5,0,1))[:,None])   # 꽉 문 이
+    for c,w_ in zip((-.5,.5),fg): B[:,1]-=min(t,8)*.95*w_*np.clip(1-np.abs(k-c)/.11,0,1)
     V=strip(A,B,-4)[0]; return V
 keyed('teeth',teeth,strip(np.zeros((33,2)),np.zeros((33,2)),0)[1],TEETH)
 def tongue(p):
     u,l=curves(p)[1]; h=p.get('m',{}).get('hgt',0); W=(u[-1,0]-u[0,0])/2; cz=l[8,1]; a=np.linspace(0,2*np.pi,24,endpoint=False); X=.8+W*.62*np.cos(a); Z=cz-2+max(.2,h*.42)*np.sin(a); V=front(X,Z,-9); return np.vstack([V,V.mean(0)[None]+[0,-3,0]])
 keyed('tongue',tongue,[(i,(i+1)%24,24) for i in range(24)],TONG)
+def tsurf(q,h,k,g=0):   # 혀 위의 점 (q: 뿌리→끝, h: 왼쪽→오른쪽, g: 테두리로 넓히는 폭)
+    w=(lerp(20,22,float(ss(0,.45,q))) if q<.52 else 22*math.sqrt(max(0,1-((q-.52)/.48)**2.2)))+g
+    return front(4+3*q+w*h*(.15+.85*k),lerp(72,80-(44+g)*q+4*h*(1-q),k),lerp(-18,lerp(-7,6.5,float(ss(0,.34,q)))+3*math.sin(math.pi*q)-2.2*(1-abs(h))**2-3*abs(h)**3-(1.6 if g else 0),k))
+def tongue2(p,g=0): k=p.get('to',0); return np.array([tsurf(q,h,k,g) for q in np.sin(np.linspace(0,1,13)*np.pi/2) for h in(-1,-.5,0,.5,1)])   # 내민 혀: 평소에는 입안에 숨어 있음
+TF_=[(r*5+i,r*5+i+5,r*5+i+6,r*5+i+1) for r in range(12) for i in range(4)]; keyed('tongue2',tongue2,TF_,TONG2); keyed('tongue2o',lambda p:tongue2(p,2.4*p.get('to',0)+.01),TF_,MOUTH)
+def tline(p):
+    k=p.get('to',0); R=[]
+    for sg in(-1,1): R+=[tsurf(q,sg*(.075*math.sin(a)*k+.002),k)+[0,-1.0*k,0] for q,a in zip(np.linspace(.26,.72,9),np.linspace(.35,2.95,9))]
+    return np.array(R)
+keyed('tongue2l',tline,strip(np.zeros((9,2)),np.zeros((9,2)),0)[1],TGL)
+# 홍조·빗금·눈물: 평소에는 투명 (표정 값으로 진하게)
+def clearfx(m):   # 미리보기 촬영에서는 투명 (실제 재질은 vrm.py)
+    t=m.node_tree; t.links.clear(); t.links.new(t.nodes.new('ShaderNodeBsdfTransparent').outputs[0],next(q for q in t.nodes if q.type=='OUTPUT_MATERIAL').inputs[0]); m.surface_render_method='BLENDED'
+for nm,cx,cz,rx,rz in(('blush',100,132,50,25),('hatch',100,130,36,16)):
+    m_=mat(nm,nm+'.png',flat=True); clearfx(m_)
+    for s in(-1,1):
+        X,Z=np.meshgrid(np.linspace(-1,1,13),np.linspace(1,-1,13)); mesh(nm+str(s),front(s*cx+rx*X.ravel(),cz+rz*Z.ravel(),dict(blush=1.0,hatch=1.4)[nm]),[(a*13+b,a*13+b+1,a*13+b+14,a*13+b+13) for a in range(12) for b in range(12)],m_,np.stack([(X.ravel()+1)/2,(Z.ravel()+1)/2],-1))
+TEAR=mat('tear','tear.png',flat=True); clearfx(TEAR)
+for i,e in enumerate(E):   # 눈물: 아래 눈꺼풀 선에 붙어 눈 모양을 따라감 (고인 눈물 + 흐르는 줄기)
+    def tear(p,i=i):
+        l=curves(p)[0][i][1][::2]; m=l[:,1].mean(); return np.vstack([front(l[:,0],lerp(l[:,1],m,q)+5-93*q,2.8) for q in np.linspace(0,1,15)])
+    u=np.linspace(0,1,13); u=u if e['out']<0 else 1-u; keyed('tear'+str(e['out']),tear,[(a*13+b,a*13+b+1,a*13+b+14,a*13+b+13) for a in range(14) for b in range(12)],TEAR,[(q,1-r) for r in np.linspace(0,1,15) for q in u])
 a,b=wide(cr([[-9,134],[-8,129],[-6,125]],7),[.4,1.4,2,2.2,2,1.2,.3]); V,Fq=strip(a,b,1.2); 0 and mesh('nose',V,Fq,CREASE)
 # 귀
 for s in(-1,1):
@@ -243,6 +280,9 @@ for sg in(-1,1):
 for sg in(-1,1):
     for ph,z1,wd,of,tw in((82,300,40,9,-9),(95,236,50,13,-7),(109,286,48,15,5),(121,212,46,12,6)):
         zs=np.linspace(0,1,8)**.85; clump([np.array([-48.,-62.,604.])*(1-ss(0,.22,t))+pt_back(sg*(ph+tw*t*t),lerp(588,z1,t),of*ss(0,.3,t)+(10*t**4))*ss(0,.22,t) for t in zs],[wd*.25,wd*.75,wd,wd*1.02,wd*.9,wd*.6,0],th=.34)
+# 정수리에서 뒤로 넘어가는 가닥 (가마 주변의 빈 곳을 덮음)
+for ph,z1,wd,of in((138,420,44,16),(160,380,46,19),(184,410,46,17),(207,376,46,19),(230,424,44,16)):
+    zs=np.linspace(0,1,8); clump([np.array([-44.,-66.,611.])*(1-ss(0,.4,t))+(pt_back(ph,lerp(590,z1,t),of*ss(0,.3,t))+[0,0,14*(1-t)])*ss(0,.4,t) for t in zs],[wd*.3,wd*.8,wd,wd,wd*.8,wd*.5,0],th=.34)
 # 귀 앞으로 내려오는 옆머리: 넓은 볼을 덮고 앞뒤 머리를 이음
 for sg in(-1,1):
     for P,w in (([(214,-62,330),(208,-46,250),(196,-34,170),(182,-40,96),(172,-54,48)],20),([(224,-28,330),(218,-14,240),(204,-4,160),(192,-8,104)],22),([(206,-88,310),(196,-78,240),(184,-72,180),(172,-80,136)],15)): clump([np.array([sg*x,y,z+sg*5],float) for x,y,z in P],[w*.8,w,w,w*.6,0],th=.24,fw=.1,N=16)
@@ -271,11 +311,17 @@ def cubelines(name,c,sz,y):   # 큐브 모서리 빨간 선 (정면에서 Y자)
 # ------------------------------------------------ 원화 앞머리를 두상 곡면에 (가닥마다 볼록하게)
 def hy(x,z):
     W,D,_=shell(0,z,6); D=min(D,float(Fr(z))+float(np.interp(z,[180,260,360,430,500],[20,24,30,38,48]))); W=min(W,float(Wd(z))+float(np.interp(z,[180,300,420],[34,42,60]))); r=np.abs(x)/W; q=.84; y=-D*np.sqrt(1-np.minimum(r,q)**2); return np.minimum(y+np.maximum(np.abs(x)-q*W,0)*.95,5)
-st=7; gx=np.arange(-399,369,st,float); gz=np.arange(637,30,-st,float); XX,ZZ=np.meshgrid(gx,gz); Y=np.array([hy(gx,z) for z in gz]); H=np.zeros_like(Y)
+st=6; gx=np.arange(-399,369,st,float); gz=np.arange(637,30,-st,float); XX,ZZ=np.meshgrid(gx,gz); Y=np.array([hy(gx,z) for z in gz]); H=np.zeros_like(Y)
 for pts,hw,off in FCL:
     C=cr([p[:2] for p in pts],40); w=np.interp(np.linspace(0,1,40),np.linspace(0,1,len(hw)),hw)+5; d=np.sqrt((XX[...,None]-C[:,0])**2+(ZZ[...,None]-C[:,1])**2); k=(d/w).argmin(-1); dn=np.take_along_axis(d/w,k[...,None],-1)[...,0]; H=np.maximum(H,np.where(dn<1,np.interp(ZZ,[200,420],[.35,.75])*off+np.interp(ZZ,[200,420],[.3,.42])*w[k]*np.sqrt(np.clip(1-dn**2,0,1)),0))
 for _ in range(2): P_=np.pad(H,1,mode='edge'); H=(P_[1:-1,1:-1]*2+P_[:-2,1:-1]+P_[2:,1:-1]+P_[1:-1,:-2]+P_[1:-1,2:])/6
-V=np.stack([XX,Y-H,ZZ],-1); im=img('hairF.png'); iw,ih=im.size; A_=np.array(im.pixels[:],np.float32).reshape(ih,iw,4)[...,3]; uv=puv('hairF',V).reshape(*XX.shape,2)
+im=img('hairF.png'); iw,ih=im.size; I_=np.array(im.pixels[:],np.float32).reshape(ih,iw,4); A_=I_[...,3]; uv=puv('hairF',np.stack([XX,Y,ZZ],-1)).reshape(*XX.shape,2)
+def blur(a,s):
+    k=np.exp(-.5*(np.arange(-3*s,3*s+1)/s)**2); k/=k.sum(); r=len(k)//2
+    for ax in(0,1): a=np.apply_along_axis(lambda v:np.convolve(np.pad(v,r,mode='edge'),k,'valid'),ax,a)
+    return a
+_i=np.clip((uv[...,1]*ih).astype(int),0,ih-1),np.clip((uv[...,0]*iw).astype(int),0,iw-1); Lm=I_[...,:3].mean(-1)[_i]; Am=(A_[_i]>.3).astype(float); Ls=blur(Lm*Am,2)/np.maximum(blur(Am,2),.05); Lb=blur(Lm*Am,8)/np.maximum(blur(Am,8),.05); H=H+blur(np.clip((Ls-Lb)*70,-8,8)*np.clip(blur(Am,3)*2-1,0,1),1)-5*(1-blur(Am,4))
+V=np.stack([XX,Y-H,ZZ],-1)
 Al=lambda u,v:A_[np.clip((v*ih).astype(int),0,ih-1),np.clip((u*iw).astype(int),0,iw-1)]
 n0=len(gx); keep=np.zeros((len(gz)-1,n0-1),bool)
 for a in np.linspace(0,1,5):

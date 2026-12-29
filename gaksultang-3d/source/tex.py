@@ -19,6 +19,9 @@ CT=np.array([float(v) for v in re.search(r"CT=np.array\(\[(.*?)\]",open('p1_head
 CZ=452-8*np.arange(len(CT)); lo=np.interp(z,CZ[::-1],CT[::-1]); up=198*np.sqrt(np.clip(1-((np.maximum(z,330)-330)/262)**2,1e-6,1)); k=np.clip((z-215)/105,0,1); k=k*k*(3-2*k); Wz=lo*(1-k)+up*k
 if os.path.exists(D+'faceA.png'):
     J=json.load(open('art.json'))['faceA']; A=cv2.imread(D+'faceA.png')[...,::-1]; mx=(np.sin(np.radians(np.clip(ph,-90,90)))*Wz-J[0])/(J[1]-J[0])*A.shape[1]; my=(J[2]-z)/(J[2]-J[3])*A.shape[0]; P=cv2.remap(A,mx.astype(np.float32),my.astype(np.float32),cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE).astype(float); f=mix(P,hexc('#f7d5d3'),np.clip((np.abs(ph)-66)/26,0,1)*.45)
+# 얼굴 굴곡 음영: 콧날 옆, 코밑, 아랫입술 밑, 눈두덩, 볼에서 턱으로 넘어가는 옆면
+xw=np.sin(np.radians(np.clip(ph,-90,90)))*Wz; e=lambda cx,cz,rx,rz:np.exp(-((xw-cx)/rx)**2-((z-cz)/rz)**2)
+f=mix(f,hexc('#eeb0ae'),np.clip(e(15,150,6,22)*.55+e(0,121,12,5)*.55+e(0,53,17,5)*.5+(e(-62,240,24,14)+e(62,240,24,14))*.35,0,1)); sd=np.clip((np.abs(ph)-44)/34,0,1)*np.clip((150-z+(np.abs(ph)-60)*1.6)/70,0,1); f=mix(f,hexc('#f0b9b6'),sd*.55); f=mix(f,hexc('#fffaf7'),(e(-88,142,24,16)+e(88,142,24,16))*.35+e(2,72,12,4)*.5+e(0,14,18,10)*.35)
 f=mix(f,hexc('#ecb4b5'),np.clip((np.abs(ph)-87)/4,0,1)*np.clip((125-z)/40,0,1)); save('face.png',f); q=np.linspace(0,1,256)[:,None]*np.ones((1,8)); save('ink.png',ramp(q,[(0,'#1d0f16'),(.3,'#33222b'),(.62,'#57434c'),(.85,'#2c1820'),(1,'#1a0a10')]))
 # 눈동자 (정사각, 반지름 = 0.48)
 N=512; yy,xx=np.mgrid[0:N,0:N]; u=(xx/N-.5)/.48; v=(yy/N-.5)/.48; r=np.hypot(u,v); a=np.arctan2(v,u)
@@ -103,3 +106,17 @@ for i in range(-3,4):
         d=abs(i)*.8+abs(j)
         if (i+j)%2==0 and d<=3.4: x0=i*62;z0=-520+j*58; m=(np.abs(X-x0)<31)*(np.abs(Z-z0)<29); c=mix(c,hexc('#b3202b'),m*np.clip(1.25-d*.28+n*.22,0,1))
 save('shirt.png',c)
+
+# 홍조·빗금·눈물 (투명 그림)
+H,W=128,256; yy,xx=np.mgrid[0:H,0:W]; u=(xx+.5)/W*2-1; v=(yy+.5)/H*2-1
+def rgba(n,c,a): cv2.imwrite(D+n,np.dstack([np.ones((*a.shape,1))*hexc(c)[None,None,::-1],a*255]).astype(np.uint8))
+rgba('blush.png','#ff7f92',np.clip(1-np.hypot(u,v),0,1)**1.1*.95)
+rgba('hatch.png','#e8566f',np.clip(sum(np.clip((.055-np.abs(u-o+v*.22))*18,0,1) for o in(-.5,0,.5))*np.clip((.8-np.abs(v))*9,0,1),0,1))
+# 눈물: 가로 105px(바깥→안쪽), 세로 93px. 둥근 막대를 부드럽게 이어 붙인 모양
+W=H=512; yy,xx=np.mgrid[0:H,0:W]; X_=(xx+.5)/W*105; Y_=(yy+.5)/H*93; d=np.full((H,W),99.)
+for x0,y0,r0,x1,y1,r1 in((15,5,2.2,34,6,4.2),(34,6,4.2,70,6,4),(70,6,4,92,5,2),(32,7,4,29,30,2.5),(29,30,2.5,31,50,2.6),(31,50,2.6,29.5,66,4.8),(12,8,1.8,7.5,19,3.8)):
+    t=np.clip(((X_-x0)*(x1-x0)+(Y_-y0)*(y1-y0))/((x1-x0)**2+(y1-y0)**2),0,1); q=np.hypot(X_-x0-(x1-x0)*t,Y_-y0-(y1-y0)*t)-(r0+(r1-r0)*t); h=np.clip(.5+.5*(d-q)/2.4,0,1); d=d*(1-h)+q*h-2.4*h*(1-h)
+in_=np.clip(.5-d*2.2,0,1); rim=np.exp(-((d+.75)/.75)**2); hi=np.zeros((H,W))
+for x0,y0,rx,ry in((40,5.5,9,1.1),(66,5.4,3,1),(28.2,63.5,1.3,2.4),(28.6,24,.7,9),(6.6,17,1,1.8)): hi=np.maximum(hi,np.clip(1.6-1.6*np.hypot((X_-x0)/rx,(Y_-y0)/ry),0,1))
+c=np.ones((H,W,1))*hexc('#d3ecff'); c=c*(1-rim[...,None])+hexc('#6fa6d8')*rim[...,None]; c=c*(1-hi[...,None])+255*hi[...,None]; a=in_*np.maximum(np.maximum(.62,rim*.92),hi)
+cv2.imwrite(D+'tear.png',np.dstack([c[...,::-1],a*255]).clip(0,255).astype(np.uint8))

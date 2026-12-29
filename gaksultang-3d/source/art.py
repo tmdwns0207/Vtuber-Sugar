@@ -44,7 +44,7 @@ m=np.zeros(a.shape,np.uint8); P=[(-250,700),(-250,560),(-228,560),(-178,616),(-1
 big=p; a=np.where((m>0),0,a); n,l,st,_=cv2.connectedComponentsWithStats((a>90).astype(np.uint8)); a=np.where(l==1+st[1:,4].argmax(),a,0).astype(np.uint8)
 WG=[[(-181,224),(-168,222),(-161,232),(-140,241),(-140,225),(-158,217),(-142,199),(-161,213),(-175,202),(-166,217)],[(170,234),(150,240),(134,244),(134,233),(148,230),(145,221),(137,205),(153,218)]]; wm=np.zeros(a.shape,np.uint8)
 for q in WG: cv2.fillPoly(wm,[np.array([((x+754)*TK*16,(712-z)*TK*16) for x,z in q],np.int32)],255,cv2.LINE_AA,4)
-a=np.minimum(a,255-wm)
+# (눈꼬리 자리는 도려내지 않음: 엔진이 속눈썹을 앞머리 위로 보여 줌)
 save('hairF',nearest(p[...,:3],hok),-400,370,640,30,a,2)
 # 더듬이
 q=d['hairFront']; save('ahoge',nearest(q[...,:3],er(q[...,3],5)&(q[...,:3].max(2)>178)),-250,110,700,540,s=2)

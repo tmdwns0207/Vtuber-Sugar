@@ -17,20 +17,26 @@ for i,m in enumerate(J['materials']):
     if m['name'].startswith('a_'): q=m['name'][2:]; M[m['name']]=(q+'.png',(1,1,1),SH.get(q,(.90,.86,.93)),0 if q in('hairF','hoodI') else 2.2,OL if q=='ahoge' else OLD,-.35)
 M['knit']=(None,(.20,.17,.19),(.6,.55,.62),2,OLD,-.2); M['pantp']=(None,(.235,.205,.235),(.62,.58,.68),2.4,OLD,-.1); M['lining']=(None,(.62,.10,.13),(.55,.4,.46),0,OLD,0); M['strap']=(None,(.17,.14,.16),(.55,.5,.58),2.2,OLD,0); M['strapr']=(None,(.72,.11,.14),(.66,.45,.52),2.2,OLD,-.05); M['buckle']=(None,(.80,.78,.83),(.58,.55,.64),2,OLD,.05); M['a_backA']=('backA.png',(1,1,1),(.90,.87,.94),2.4,OLD,-.15)
 M['band']=(None,(.40,.36,.40),(.6,.55,.62),2.2,OLD,0); M['nail']=(None,(.985,.80,.80),None,0,OLS,0); M['palm']=(None,(.90,.62,.62),None,0,OLS,0); M['lash']=('ink.png',(1,1,1),None,0,OLD,0); M['neckm']=('neckg.png',(1,1,1),(.97,.86,.87),2.2,OLS,-.25)
+M['wing']=M['ink']; M['tongue2']=(None,(.93,.50,.52),(.90,.72,.76),0,OLS,-.3); M['tonguel']=(None,(.74,.27,.33),None,0,OLS,0)
+FX=('blush','hatch','tear')
+for k in FX: M[k]=(k+'.png',(1,1,1),None,0,OLD,0)
 for i,m in enumerate(J['materials']):
     t,c,sh,w,oc,sf=M[m['name']]; p=dict(baseColorFactor=lin(c)+[1],metallicFactor=0,roughnessFactor=1); mt=dict(specVersion='1.0',shadeColorFactor=lin([a*b for a,b in zip(c,sh)]) if sh else lin(c),shadingToonyFactor=.93,shadingShiftFactor=sf if sh else 1,giEqualizationFactor=.9,outlineWidthMode='worldCoordinates' if w else 'none',outlineWidthFactor=w*R['U'],outlineColorFactor=lin(oc),outlineLightingMixFactor=0)
     if sh and t: mt['shadeColorFactor']=lin(sh)
     if sh: mt.update(parametricRimColorFactor=[.10,.09,.12],parametricRimFresnelPowerFactor=5,parametricRimLiftFactor=0,rimLightingMixFactor=1)   # 가장자리 빛으로 둥근 느낌
-    if m['name']=='a_hairF': mt['transparentWithZWrite']=True
+    if m['name']=='a_hairF': mt.update(transparentWithZWrite=True,renderQueueOffsetNumber=3)
+    if m['name'] in FX: p['baseColorFactor'][3]=0.; mt.update(transparentWithZWrite=True,renderQueueOffsetNumber=FX.index(m['name']))   # 앞머리보다 먼저 그림
     if t: k=tex(t); p['baseColorTexture']=dict(index=k); mt['shadeMultiplyTexture']=dict(index=k)
-    J['materials'][i]=dict(name=m['name'],doubleSided=True,alphaMode='BLEND' if m['name']=='a_hairF' else 'OPAQUE',pbrMetallicRoughness=p,extensions=dict(VRMC_materials_mtoon=mt))
+    J['materials'][i]=dict(name=m['name'],doubleSided=True,alphaMode='BLEND' if m['name'] in FX+('a_hairF',) else 'OPAQUE',pbrMetallicRoughness=p,extensions=dict(VRMC_materials_mtoon=mt))
 HB=['hips','spine','chest','upperChest','neck','head']+[s+k for s in('left','right') for k in['Shoulder','UpperArm','LowerArm','Hand','UpperLeg','LowerLeg','Foot','Toes']+[f+q for f in('Index','Middle','Ring','Little') for q in('Proximal','Intermediate','Distal')]+['Thumb'+q for q in('Metacarpal','Proximal','Distal')]]
 fi=N['Face']; T=J['meshes'][J['nodes'][fi]['mesh']]['extras']['targetNames']; B=lambda *a:[dict(node=fi,index=T.index(k),weight=w) for k,w in a]
 P=dict(happy=dict(morphTargetBinds=B(('happy',1)),overrideBlink='block',overrideMouth='blend'),angry=dict(morphTargetBinds=B(('angry',1))),sad=dict(morphTargetBinds=B(('sad',1))),relaxed=dict(morphTargetBinds=B(('relaxed',1)),overrideBlink='block'),surprised=dict(morphTargetBinds=B(('surprised',1))),blink=dict(morphTargetBinds=B(('blink_L',1),('blink_R',1))),blinkLeft=dict(morphTargetBinds=B(('blink_L',1))),blinkRight=dict(morphTargetBinds=B(('blink_R',1))),neutral={})
 for k in('aa','ih','ou','ee','oh','lookUp','lookDown','lookLeft','lookRight'): P[k]=dict(morphTargetBinds=B((k,1)))
+CU={k:dict(morphTargetBinds=B((k,1))) for k in('joyLeft','joyRight','eyeWide','eyeSquint','lidAngry','lidSad','pupilSmall','browUp','browAngry','browSad','mouthSmile','mouthFrown','mouthWavy','mouthLaugh','tongueOut','cheekPuff','mouthGrin','mouthSnarl','mouthSad','mouthTease')}
+for k in FX: CU[k]=dict(materialColorBinds=[dict(material=next(i for i,m in enumerate(J['materials']) if m['name']==k),type='color',targetValue=[1,1,1,1])])
 rm=lambda x:dict(inputMaxValue=30,outputScale=x)
 meta=dict(name='각설탕',version='0.1',authors=['각설탕 제작자'],licenseUrl='https://vrm.dev/licenses/1.0/',avatarPermission='onlyAuthor',commercialUsage='personalNonProfit',creditNotation='required',allowRedistribution=False,modification='prohibited')
-J.setdefault('extensions',{})['VRMC_vrm']=dict(specVersion='1.0',meta=meta,humanoid=dict(humanBones={k:dict(node=N[k]) for k in HB}),expressions=dict(preset=P),lookAt=dict(type='expression',offsetFromHeadBone=[0,.08,.05],rangeMapHorizontalInner=rm(1),rangeMapHorizontalOuter=rm(1),rangeMapVerticalDown=rm(1),rangeMapVerticalUp=rm(1)),firstPerson=dict(meshAnnotations=[]))
+J.setdefault('extensions',{})['VRMC_vrm']=dict(specVersion='1.0',meta=meta,humanoid=dict(humanBones={k:dict(node=N[k]) for k in HB}),expressions=dict(preset=P,custom=CU),lookAt=dict(type='expression',offsetFromHeadBone=[0,.08,.05],rangeMapHorizontalInner=rm(1),rangeMapHorizontalOuter=rm(1),rangeMapVerticalDown=rm(1),rangeMapVerticalUp=rm(1)),firstPerson=dict(meshAnnotations=[]))
 # 흔들림: 끝 마디 추가
 SET=dict(ahoge=(1.1,.35,.05),hair=(1.6,.5,.05),key=(.35,.25,.8),tail=(1.6,.5,.02)); sp=[]; U=R['U']
 head=dict(node=N['head'],shape=dict(sphere=dict(offset=[0,.095,0],radius=.075))); up=dict(node=N['upperChest'],shape=dict(sphere=dict(offset=[0,0,0],radius=.06)))

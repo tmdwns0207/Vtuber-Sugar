@@ -66,7 +66,7 @@ def rule(n,V):
             J=np.array(FB[k+n[-1]]); D=J[3]-J[0]; T=np.linalg.norm(D); D/=T; t=(V-J[0])@D; I[k]=(t,np.linalg.norm(V-J[0]-t[:,None]*D,axis=1),np.linalg.norm(J[1]-J[0]),np.linalg.norm(J[2]-J[0]))
         E=np.stack([np.exp(-(I[k][1]/13)**2)+1e-12 for k in I]); E/=E.sum(0)
         for i,k in enumerate(I):
-            t,d,a,c=I[k]; h=E[i]*(ss(-6,22,t)*(1-ss(28,40,d)) if k!='thumb' else ss(2,46,t)*(1-ss(28,44,d))); p=ss(a-11,a+11,t); q=ss(c-10,c+10,t); N=('Metacarpal','Proximal','Distal') if k=='thumb' else('Proximal','Intermediate','Distal'); r=b+k.capitalize(); o[b+'Hand']-=h; o[r+N[0]]=h*(1-p); o[r+N[1]]=h*p*(1-q); o[r+N[2]]=h*p*q
+            t,d,a,c=I[k]; h=E[i]*(ss(-6,22,t)*(1-ss(28,40,d)) if k!='thumb' else ss(2,46,t)*(1-ss(28,44,d))); p=ss(a-19,a+19,t); q=ss(c-15,c+15,t); N=('Metacarpal','Proximal','Distal') if k=='thumb' else('Proximal','Intermediate','Distal'); r=b+k.capitalize(); o[b+'Hand']-=h; o[r+N[0]]=h*(1-p); o[r+N[1]]=h*p*(1-q); o[r+N[2]]=h*p*q
         return o
     if n[:4] in('slee','kn1L','kn1R','kn2L','kn2R','kn3L','kn3R','palm','srin') or n[:2]=='sb': o,r=armw(V,1); o['upperChest']=r; return o
     if n=='hipp': return {'hips':one}

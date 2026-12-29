@@ -153,7 +153,7 @@ def handmesh(s,b):
         G=np.asarray(G); n,m=G.shape[:2]; o=len(V); V+=list(G.reshape(-1,3)); F+=[(o+i*m+j,o+i*m+(j+1)%m,o+(i+1)*m+(j+1)%m,o+(i+1)*m+j) for i in range(n-1) for j in range(m)]+[tuple(o+j for j in range(m))[::-1],tuple(o+(n-1)*m+j for j in range(m))]
     me=bpy.data.meshes.new('t'); me.from_pydata([tuple(np.array(v)*U) for v in V],[],F); me.update(); t=bpy.data.objects.new('t',me); sc.collection.objects.link(t)
     import bmesh; bm=bmesh.new(); bm.from_mesh(me); bmesh.ops.recalc_face_normals(bm,faces=bm.faces); bm.to_mesh(me); bm.free()
-    q=t.modifiers.new('r','REMESH'); q.mode='VOXEL'; q.voxel_size=4*U; q=t.modifiers.new('s','SMOOTH'); q.factor=.5; q.iterations=7; q=t.modifiers.new('d','DECIMATE'); q.ratio=.3
+    q=t.modifiers.new('r','REMESH'); q.mode='VOXEL'; q.voxel_size=4*U; q=t.modifiers.new('s','SMOOTH'); q.factor=.5; q.iterations=7; q=t.modifiers.new('d','DECIMATE'); q.ratio=.42
     dg=bpy.context.evaluated_depsgraph_get(); r=bpy.data.meshes.new_from_object(t.evaluated_get(dg)); W_=np.empty(len(r.vertices)*3); r.vertices.foreach_get('co',W_); W_=W_.reshape(-1,3)/U; FF=[tuple(p.vertices) for p in r.polygons]; bpy.data.objects.remove(t)
     mesh('hand'+b,W_,FF,SKIN,[(.5,.7)]*len(W_),ol=2.2,olm=OLS); tr=BVHTree.FromPolygons([tuple(v) for v in W_],FF)
     def on(p,n,h): n=n/np.linalg.norm(n); q=tr.ray_cast(Vector(p+n*70),Vector(-n)); return np.array(q[0])+n*h if q[0] else p+n*16
